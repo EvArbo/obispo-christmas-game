@@ -43,6 +43,7 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 - **End the game** stops early and shows the winner. A round still being played then doesn't count.
 - If time runs out, a pin that was placed still counts, without a speed bonus.
 - Click a player's name on the host page to remove them.
+- The winning page on the host's screen rolls the photos from that game up both sides, like film credits.
 - When you're finished, **Close this room** deletes the game's data from Firebase.
 
 ### Settings

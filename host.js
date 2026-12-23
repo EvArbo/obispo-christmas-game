@@ -1,5 +1,5 @@
 import { $, h, fb, at, byJoin, now, connect, configured, emu, setupNotice, showClock, range, units, KM_PER_UNIT, bauble, colorOf, starIcon,
-  worldMap, gallery, dist, drawReveal, board, finale,
+  worldMap, gallery, credits, dist, drawReveal, board, finale,
   TEAMS, setTeams, teamNames, teamDot, teamBoard, lobbyList, modChips } from "./common.js";
 import { scoreRound, distanceKm, standings, teamStandings, DEFAULTS, speedIsKey, speedWorthKm } from "./scoring.js";
 import { sound, setSound, music, effect } from "./sound.js";
@@ -712,14 +712,19 @@ function final() {
   view = "final";
   const rows = standings(players, results);
   const sides = state.teams && teamStandings(teamNames(state.teams), results);
-  show(h("main", { className: "sheet final" },
+  // Every photo of the rounds that counted, in the order they were played
+  const seen = Object.values(results).sort((a, b) => a.round - b.round)
+    .map((r) => photos.find((p) => p.id === session.order[r.round - 1])).filter(Boolean)
+    .flatMap((p) => shots(p).map((src) => ({ src, caption: p.caption || "" })));
+  const [left, right] = seen.length ? credits(seen) : [];
+  show(h("main", { className: "finish" }, left, h("section", { className: "sheet final" },
     h("h1", {}, sides ? finale(sides, true) : finale(rows)),
     h("div", { className: "row" },
       h("button", { className: "big", onclick: again }, "New game"),
       h("button", { className: "quiet", onclick: editPhotos }, "Edit photos"),
       h("button", { className: "link", onclick: closeRoom }, "Close this room")),
     h("p", { className: "small" }, "A new game starts from the lobby. Everyone stays in the room, and you can change the teams and settings first."),
-    sides && teamBoard(sides, players), sides && h("h2", {}, "Player by player"), board(rows, players)));
+    sides && teamBoard(sides, players), sides && h("h2", {}, "Player by player"), board(rows, players)), right));
 }
 
 /* ---------- Start ---------- */

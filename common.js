@@ -294,6 +294,38 @@ export function finale(rows, plural) {
   return top.length ? `${names} ${top.length > 1 ? "tie for the win" : plural ? "win" : "wins"}!` : "Game over";
 }
 
+// Photos from the game rolling slowly upwards, like the credits of a film. Returns two columns, for either side
+// of the results. Each goes round forever, and shares the photos with the other when there are enough of them.
+const ROLL = 26; // pixels per second
+export function credits(list) {
+  const few = list.length < 6;
+  return [0, 1].map((side) => {
+    const mine = few ? [...list.slice(side), ...list.slice(0, side)] : list.filter((_, i) => i % 2 === side);
+    const set = () => h("div", { className: "set" }, mine.map((p) =>
+      h("figure", { className: "print" }, h("img", { src: p.src, alt: p.caption || "Photo from the game" }), p.caption && h("figcaption", {}, p.caption))));
+    const first = set(), track = h("div", { className: "track" }, first);
+    const el = h("aside", { className: "credits", "aria-label": "Photos from this game" }, track);
+    let roll = null;
+    // Enough copies to fill the column, then move up by exactly one set and start over without a visible jump.
+    const fit = () => {
+      const tall = first.offsetHeight;
+      if (!tall || !el.clientHeight) return;
+      const need = Math.ceil(el.clientHeight / tall) + 1;
+      while (track.children.length < need) { const copy = set(); copy.setAttribute("aria-hidden", "true"); track.append(copy); }
+      while (track.children.length > need) track.lastChild.remove();
+      const done = roll?.effect.getComputedTiming().progress || 0, duration = (tall / ROLL) * 1000;
+      roll?.cancel();
+      roll = track.animate([{ transform: "translateY(0)" }, { transform: `translateY(${-tall}px)` }], { duration, iterations: Infinity });
+      roll.currentTime = done * duration;
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) roll.pause();
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(first);
+    watch.observe(el);
+    return el;
+  });
+}
+
 export const setupNotice = () =>
   h("main", { className: "sheet" }, h("h1", {}, "Almost ready"),
     h("p", {}, "Firebase isn't connected yet. Follow step 1 in README.md and paste your project's values into config.js."));

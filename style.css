@@ -198,5 +198,29 @@ h3 { display: flex; align-items: center; gap: .45rem; margin: 0 0 .5rem; font-si
   .host .stage.reveal { grid-template-rows: 62% 38%; }
 }
 
+/* Winning page: photos from the game roll up on both sides of the results */
+.finish { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 30rem) minmax(0, 1fr); gap: 0 1.5rem; align-items: center; }
+.finish .sheet { grid-column: 2; width: 100%; }
+.credits { position: sticky; top: 0; align-self: start; height: calc(100dvh - 58px); overflow: hidden; -webkit-mask: linear-gradient(#0000, #000 7%, #000 93%, #0000); mask: linear-gradient(#0000, #000 7%, #000 93%, #0000); }
+.track { will-change: transform; }
+/* The cord the photos hang from */
+.set { position: relative; display: flow-root; }
+.set::before { content: ""; position: absolute; inset: 0 auto 0 50%; width: 3px; margin-left: -1.5px; background: var(--pine-deep); }
+.print { position: relative; width: fit-content; max-width: min(100% - 2.4rem, 27rem); margin: 2.6rem auto; padding: 10px; background: #fff; color: var(--ink); border-radius: 4px; box-shadow: 0 6px 18px #0007; rotate: -2deg; }
+.print:nth-child(even) { rotate: 2.2deg; }
+.print:nth-child(3n) { rotate: -1deg; }
+.print img { display: block; max-width: 100%; max-height: 62dvh; border-radius: 2px; }
+.print figcaption { width: 0; min-width: 100%; padding: .6rem 0 .2rem; text-align: center; font: 400 1.1rem/1.2 var(--display); color: var(--berry); overflow-wrap: anywhere; }
+.print::before { content: ""; position: absolute; z-index: 1; top: -15px; left: calc(50% - 9px); width: 18px; height: 28px; border-radius: 5px 5px 9px 9px; background: var(--b, var(--gold)); box-shadow: 0 0 10px var(--b, var(--gold)); }
+.print:nth-child(3n + 2) { --b: #d5434f; }
+.print:nth-child(3n) { --b: #6fc18b; }
+
 /* A string of lights above the join, lobby and results screens */
 #app:has(.sheet) { padding-top: 58px; background: url("lights.svg") repeat-x top left / 240px 58px; }
+
+/* No room beside the results */
+@media (max-width: 820px) {
+  .finish { grid-template-columns: minmax(0, 1fr); padding: 0 .75rem; }
+  .finish .sheet { grid-column: 1; justify-self: center; }
+  .credits { display: none; }
+}
