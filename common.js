@@ -85,6 +85,8 @@ export const starIcon = () =>
 export function worldMap(el) {
   const map = L.map(el, { worldCopyJump: true, minZoom: 1, zoomSnap: 0.5, attributionControl: true }).setView([25, 5], 1);
   map.attributionControl.setPrefix(false);
+  // A tap that slips a little is still a tap. Leaflet's default of 3px turns most of them into drags.
+  map.dragging._draggable.options.clickTolerance = matchMedia("(pointer: coarse)").matches ? 14 : 7;
   const osm = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const tiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
     maxZoom: 18, attribution: `Esri, HERE, Garmin, ${osm} contributors`,

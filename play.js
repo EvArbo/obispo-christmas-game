@@ -113,18 +113,24 @@ async function round() {
 
   const map = worldMap(mapEl);
   const mine = (final) => fb.set(at(`${code}/guesses/${key}/${uid}`), { ...pin, final });
-  const place = (ll) => {
+  // Zoomed out, the world repeats sideways. Show the pin on the copy that was clicked.
+  const place = (ll, shownLng = ll.lng) => {
     pin = ll;
-    marker ? marker.setLatLng(ll) : (marker = L.marker(ll, { icon: pinIcon(me.name, colorOf(players, uid)) }).addTo(map));
+    const shown = [ll.lat, shownLng];
+    // Not interactive, so clicks on the pin itself reach the map and can nudge it.
+    marker ? marker.setLatLng(shown) : (marker = L.marker(shown, { interactive: false, icon: pinIcon(me.name, colorOf(players, uid)) }).addTo(map));
     if (!locked) { btn.disabled = false; btn.textContent = "Guess"; }
   };
   const lockUi = () => { locked = true; btn.disabled = true; btn.textContent = "Guess locked in. Waiting for the others"; };
   // The pin is saved each time it moves, so it still counts if time runs out before "Guess" is pressed.
   map.on("click", (e) => {
-    if (locked || state?.key !== key || now() < state.startsAt) return;
+    if (locked || state?.key !== key) return;
     const w = e.latlng.wrap();
-    place({ lat: Math.max(-90, Math.min(90, w.lat)), lng: w.lng });
+    place({ lat: Math.max(-85, Math.min(85, w.lat)), lng: w.lng }, e.latlng.lng);
     mine(false).catch(console.error);
+  });
+  map.on("moveend", () => {
+    if (pin) marker.setLatLng([pin.lat, pin.lng + 360 * Math.round((map.getCenter().lng - pin.lng) / 360)]);
   });
   const lock = async () => {
     if (!pin || locked) return;
@@ -140,7 +146,7 @@ async function round() {
   // On laptops the map grows while it's in use, as in GeoGuessr.
   let shrink;
   dock.addEventListener("pointerenter", () => { clearTimeout(shrink); dock.classList.add("open"); });
-  dock.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") shrink = setTimeout(() => dock.classList.remove("open"), 500); });
+  dock.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") shrink = setTimeout(() => dock.classList.remove("open"), 1000); });
 
   // Restore the pin after a page reload.
   const old = (await fb.get(at(`${code}/guesses/${key}/${uid}`)).catch(() => null))?.val();
