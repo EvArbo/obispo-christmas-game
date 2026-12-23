@@ -1,7 +1,7 @@
 // Paste the values from your Firebase project here (README, step 1).
 // These identify the project; they are not passwords. database.rules.json is what protects the data.
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyB_3sBMjd88O8dUS1xwVRwwHUbmgKu4Ve0",
   authDomain: "obispo-christmas-game.firebaseapp.com",
   databaseURL: "https://obispo-christmas-game-default-rtdb.firebaseio.com",
