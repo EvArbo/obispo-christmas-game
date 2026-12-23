@@ -5,8 +5,9 @@ const WORLD_MAP_KM = 14916.862;
 export const score = (km) => Math.round(5000 * Math.exp((-10 * km) / WORLD_MAP_KM));
 
 // What the host can change under "Settings": how close counts for a hot streak, the most points for being
-// first to guess, and the seconds the other teams get once a whole team has guessed (0 = no countdown).
-export const DEFAULTS = { streakKm: 50 * 1.609344, speed: 250, rush: 30 };
+// first to guess, the seconds the other teams get once a whole team has guessed (0 = no countdown), and the
+// seconds per round (0 = no limit).
+export const DEFAULTS = { streakKm: 50 * 1.609344, speed: 250, rush: 30, limit: 60 };
 
 // Extra for pressing "Guess" early: up to max for the first player, 10% of max less for each place after, none
 // from the eleventh. It shrinks along with the round score, so a wild guess earns next to nothing for being quick.

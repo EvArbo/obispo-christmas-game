@@ -205,10 +205,11 @@ function final() {
   const mine = rows.find((r) => r.uid === uid);
   const sides = state.teams && teamStandings(teamNames(state.teams), results);
   show(h("main", { className: "sheet final" }, h("h1", {}, sides ? finale(sides, true) : finale(rows)),
+    h("p", { className: "small" }, "Playing again? Stay on this page. The host will start the next game."),
     sides && teamBoard(sides, players, { me: uid }), sides && h("h2", {}, "Player by player"),
     mine && h("p", {}, `You scored ${pts(mine.total)} points in ${mine.rounds.length} ${mine.rounds.length === 1 ? "round" : "rounds"}.`),
     board(rows, players, { me: uid }),
-    h("p", { className: "small" }, "Stay on this page if you're playing again.")));
+    h("button", { className: "link", onclick: () => { if (confirm("Leave this game?")) fb.remove(at(`${code}/players/${uid}`)).catch(console.error); } }, "Leave the game")));
 }
 
 setInterval(() => {

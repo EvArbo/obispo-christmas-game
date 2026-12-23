@@ -49,11 +49,18 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 
 Open **Settings** in the lobby, during a round or on the results screen. They're remembered in your browser.
 
+- **Time per round**: 30 seconds to 10 minutes, or no limit. With no limit, a round ends when everyone has guessed, a team's countdown runs out, or you press **End round now**.
 - **Hot streak range**: how close a guess must be to keep a streak going. Starts at 50 miles.
 - **Speed bonus**: points for the first to guess, from 0 to 2,000. Starts at 250.
 - **Countdown**: seconds left once a whole team has guessed. Starts at 30; 0 turns it off.
 
-During a round, a new countdown applies right away. The other two apply from the next round.
+- **Music and sound effects volume**: change as you move the slider.
+
+During a round, a new round time or countdown applies right away (if that cuts the round short, everyone still gets 5 seconds). The hot streak range and speed bonus apply from the next round.
+
+### Sound
+
+Music and effects play only from the host page, so connect that laptop to a speaker. **Sound on** in the corner mutes everything. The carols are traditional tunes, played by the browser itself (see `sound.js`).
 
 ### Modifiers
 

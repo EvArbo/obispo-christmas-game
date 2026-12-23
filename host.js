@@ -2,6 +2,7 @@ import { $, h, fb, at, byJoin, now, connect, configured, emu, setupNotice, showC
   worldMap, gallery, dist, drawReveal, board, finale,
   TEAMS, setTeams, teamNames, teamDot, teamBoard, lobbyList, modChips } from "./common.js";
 import { scoreRound, distanceKm, standings, teamStandings, DEFAULTS, speedIsKey, speedWorthKm } from "./scoring.js";
+import { sound, setSound, music, effect } from "./sound.js";
 import { allPhotos, savePhoto, removePhoto, readPhoto, newPhoto, shots, parseCoords, searchPlace } from "./library.js";
 
 const app = $("#app");
@@ -11,10 +12,25 @@ const MAX_SHOTS = 8;    // photos per location, so phones can load them quickly
 
 let uid, photos = [], session = null, state = null, players = {}, results = {}, guesses = {};
 let subs = [], unwatchGuesses = null, busy = false, view = "";
+let ticked = 0;  // last second of the clock that made a sound
 let shown = ""; // the phase and round on screen
 let picked = null; // photos chosen so far while grouping
-let opts = { rounds: 5, limit: 60 };
+let opts = { rounds: 5 };
 let rules = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("host-rules") || "{}") };
+
+const saveRules = () => localStorage.setItem("host-rules", JSON.stringify(rules));
+const TIMES = [[30, "30 seconds"], [45, "45 seconds"], [60, "1 minute"], [90, "1½ minutes"], [120, "2 minutes"], [180, "3 minutes"], [300, "5 minutes"], [600, "10 minutes"], [0, "No limit"]];
+const timePicker = (onchange) => h("select", { onchange }, TIMES.map(([v, t]) => h("option", { value: v, selected: rules.limit === v }, t)));
+
+const mute = h("button", { type: "button", className: "quiet mute hidden", onclick: () => { setSound({ muted: !sound.muted }); drawMute(); } });
+const drawMute = () => { mute.textContent = sound.muted ? "Sound off" : "Sound on"; mute.setAttribute("aria-pressed", String(!sound.muted)); };
+document.body.append(mute);
+drawMute();
+function setMusic() {
+  const on = subs.length > 0;
+  mute.classList.toggle("hidden", !on);
+  music(on, { quiet: state?.phase === "round", hurry: state?.phase === "round" && Boolean(state.rush) });
+}
 
 const show = (...kids) => app.replaceChildren(...kids);
 const saveSession = () => session
@@ -252,12 +268,14 @@ function enterRoom() {
     fb.onValue(at(`${code}/results`), (s) => { results = s.val() || {}; if (state?.phase === "reveal" && view !== "reveal") render(); }),
     fb.onValue(at(`${code}/state`), (s) => { state = s.val(); if (state) render(); }),
   ];
+  setMusic();
 }
 function leaveSubs() {
   subs.forEach((f) => f());
   subs = [];
   unwatchGuesses?.();
   unwatchGuesses = null;
+  setMusic();
 }
 
 const closeRoom = guard(async () => {
@@ -348,6 +366,9 @@ function settings() {
   const miles = num(+(rules.streakKm / KM_PER_UNIT).toFixed(1), 0.1, 5000, "any");
   const speed = num(rules.speed, 0, 2000);
   const rush = num(rules.rush, 0, 600);
+  const time = timePicker();
+  const volume = (key, after) => h("input", { type: "range", min: 0, max: 100, value: Math.round(sound[key] * 100),
+    oninput: (e) => setSound({ [key]: e.target.value / 100 }), onchange: after });
   const worth = h("span", { className: "small" });
   const explain = () => {
     const n = Math.max(0, +speed.value || 0);
@@ -360,19 +381,24 @@ function settings() {
   const dlg = h("dialog", { className: "editor teams", onclose: () => dlg.remove() },
     h("form", { onsubmit: (e) => {
       e.preventDefault();
-      rules = { streakKm: miles.value * KM_PER_UNIT, speed: +speed.value, rush: +rush.value };
-      localStorage.setItem("host-rules", JSON.stringify(rules));
-      if ($("#rules")) $("#rules").textContent = rulesText();
-      changeRush();
+      rules = { streakKm: miles.value * KM_PER_UNIT, speed: +speed.value, rush: +rush.value, limit: +time.value };
+      saveRules();
+      if (view === "lobby") lobby();
+      changeClock();
       dlg.close();
     } },
       h("h2", {}, "Game settings"),
-      playing && h("p", { className: "small" }, "The countdown changes right away. The hot streak and speed bonus change from the next round."),
+      playing && h("p", { className: "small" }, "The round time and countdown change right away. The hot streak and speed bonus change from the next round."),
+      h("div", { className: "fields" },
+      h("label", {}, "Time per round", time,
+        h("span", { className: "small" }, "With no limit, a round ends when everyone has guessed, a team's countdown runs out, or you end it.")),
+      h("label", {}, "Countdown once a whole team has guessed (seconds)", rush,
+        h("span", { className: "small" }, "For team games. It never adds time. Use 0 for no countdown.")),
       h("label", {}, `Hot streak range (${units === "mi" ? "miles" : "km"})`, miles,
         h("span", { className: "small" }, "A guess this close keeps a streak going.")),
       h("label", {}, "Speed bonus (points for the first to guess)", speed, worth),
-      h("label", {}, "Countdown once a whole team has guessed (seconds)", rush,
-        h("span", { className: "small" }, "For team games. It never adds time. Use 0 for no countdown.")),
+      h("label", {}, "Music volume", volume("music")),
+      h("label", {}, "Sound effects volume", volume("effects", () => effect("guess")))),
       h("div", { className: "row" }, h("span", { className: "gap" }),
         h("button", { type: "button", className: "quiet", onclick: () => dlg.close() }, "Cancel"),
         h("button", {}, "Save settings"))));
@@ -381,7 +407,8 @@ function settings() {
 }
 
 // Once everyone on a team has pressed "Guess", the other teams get only so long.
-const rushEnd = (from, was) => Math.min(was || Infinity, from + rules.rush * 1000);
+const roundEnd = () => (rules.limit ? state.startsAt + rules.limit * 1000 : 0);
+const rushEnd = (from) => Math.min(roundEnd() || Infinity, from + rules.rush * 1000);
 function checkRush() {
   const t = teamsNow();
   if (busy || !t || !rules.rush || state?.phase !== "round" || state.rush) return;
@@ -390,18 +417,21 @@ function checkRush() {
     return mine.length && mine.every((id) => guesses[id]?.final);
   });
   if (team == null) return;
-  const from = Math.max(now(), state.startsAt), was = state.endsAt || 0;
-  sendRush({ rush: { team, from, was }, endsAt: rushEnd(from, was) });
+  const from = Math.max(now(), state.startsAt);
+  effect("team");
+  sendClock({ rush: { team, from }, endsAt: Math.min(state.endsAt || Infinity, rushEnd(from)) });
 }
-// New countdown length while one is running: count from when it started, but leave a few seconds to react.
-function changeRush() {
-  if (state?.phase !== "round" || !state.rush) return checkRush();
-  const { from, was } = state.rush;
-  if (!rules.rush) return sendRush({ rush: null, endsAt: was });
-  const soonest = Math.min(state.endsAt, now() + 5000);
-  sendRush({ endsAt: Math.max(soonest, rushEnd(from, was)) });
+// New round time or countdown during a round. Both count from when they started, but if that cuts the
+// round short everyone still gets a few seconds to react.
+function changeClock() {
+  if (state?.phase !== "round") return;
+  const rush = rules.rush ? state.rush || null : null;
+  const end = rush ? rushEnd(rush.from) : roundEnd();
+  const soonest = Math.min(state.endsAt || Infinity, Math.max(now(), state.startsAt) + 5000);
+  sendClock({ rush, endsAt: end && Math.max(soonest, end) });
+  checkRush();
 }
-const sendRush = (change) => fb.update(at(`${session.code}/state`), change).catch(fail);
+const sendClock = (change) => fb.update(at(`${session.code}/state`), change).catch(fail);
 
 // Switches for the round that comes next. Double points and speed last one round, streaks stay on.
 function modSwitches() {
@@ -424,7 +454,6 @@ const startGame = guard(async () => {
   // Photos nobody has seen yet go first.
   const shuffled = pool.map((p) => [p.played ? 1 : 0, Math.random(), p.id]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   session.order = shuffled.slice(0, n).map((x) => x[2]).sort(() => Math.random() - 0.5);
-  session.limit = opts.limit;
   session.game++;
   saveSession();
   await fb.remove(at(`${session.code}/results`));
@@ -456,7 +485,7 @@ async function startRound(round) {
   const startsAt = now() + READY_MS + (round === 1 ? (shots(p).length - 1) * 1000 : 0);
   await fb.set(at(`${session.code}/state`), {
     phase: "round", key, round, total: session.order.length, startsAt,
-    endsAt: session.limit ? startsAt + session.limit * 1000 : 0,
+    endsAt: rules.limit ? startsAt + rules.limit * 1000 : 0,
     mods, teams: teamsNow(),
   });
   session.next = { streak: mods.streak };
@@ -512,6 +541,13 @@ const again = guard(async () => {
   await fb.set(at(`${session.code}/state`), { phase: "lobby", teams: teamsNow() });
 });
 
+// From the winning screen: photos first, then "Back to the game" opens the lobby.
+const editPhotos = guard(async () => {
+  await fb.set(at(`${session.code}/state`), { phase: "lobby", teams: teamsNow() });
+  leaveSubs();
+  library();
+});
+
 const kick = (id) => {
   if (confirm(`Remove ${players[id].name} from the game?`)) fb.remove(at(`${session.code}/players/${id}`)).catch(fail);
 };
@@ -520,6 +556,9 @@ setInterval(() => {
   if (state?.phase !== "round" || view !== "round") return;
   const t = now();
   showClock(state);
+  const left = state.endsAt ? Math.ceil((state.endsAt - t) / 1000) : 0;
+  if (t > state.startsAt && left > 0 && left <= 10 && left !== ticked) effect("tick");
+  ticked = left;
   if (state.endsAt && t > state.endsAt + GRACE_MS) finishRound();
   else checkAllIn();
 }, 250);
@@ -533,11 +572,15 @@ function checkAllIn() {
 /* ---------- Host screens ---------- */
 function render() {
   setTeams(state.teams);
+  setMusic();
   const want = state.phase + (state.key || "");
   if (shown === want) return refresh(); // same screen, only the teams changed
   if (state.phase !== "round") { unwatchGuesses?.(); unwatchGuesses = null; }
   ({ lobby, round: roundView, reveal, final }[state.phase])();
-  if (view === state.phase) shown = want;
+  if (view === state.phase) {
+    shown = want;
+    if (view !== "lobby") effect({ round: "start", reveal: "reveal", final: "winner" }[view]);
+  }
 }
 // Player list changes without a change of phase
 function refresh() {
@@ -570,7 +613,7 @@ function lobby() {
         h("label", {}, "Teams", h("select", { onchange: (e) => setTeamCount(+e.target.value) },
           [[0, "No teams"], [2, "2 teams"], [3, "3 teams"], [4, "4 teams"]].map(([v, t]) => h("option", { value: v, selected: (session.teams?.n || 0) === v }, t)))),
         pick("Rounds", "rounds", Array.from({ length: max }, (_, i) => [i + 1, String(i + 1)])),
-        pick("Time per round", "limit", [[30, "30 seconds"], [60, "1 minute"], [90, "1½ minutes"], [120, "2 minutes"], [180, "3 minutes"], [300, "5 minutes"], [0, "No limit"]])),
+        h("label", {}, "Time per round", timePicker((e) => { rules.limit = +e.target.value; saveRules(); }))),
       h("button", { id: "choose", className: "quiet", onclick: teamEditor }, "Choose the teams"),
       h("p", { className: "mods-title" }, "For the first round"), modSwitches(),
       h("p", { className: "small" }, h("span", { id: "rules" }, rulesText()), " ", h("button", { className: "link", onclick: settings }, "Change settings")),
@@ -610,7 +653,9 @@ function roundView() {
   fillRound();
   unwatchGuesses?.();
   unwatchGuesses = fb.onValue(at(`${session.code}/guesses/${state.key}`), (s) => {
+    const before = Object.values(guesses).filter((g) => g.final).length;
     guesses = s.val() || {};
+    if (Object.values(guesses).filter((g) => g.final).length > before) effect("guess");
     notePlaces(state.key, guesses);
     fillRound();
     checkAllIn();
@@ -669,10 +714,12 @@ function final() {
   const sides = state.teams && teamStandings(teamNames(state.teams), results);
   show(h("main", { className: "sheet final" },
     h("h1", {}, sides ? finale(sides, true) : finale(rows)),
-    sides && teamBoard(sides, players), sides && h("h2", {}, "Player by player"), board(rows, players),
     h("div", { className: "row" },
-      h("button", { className: "big", onclick: again }, "Play again"),
-      h("button", { className: "quiet", onclick: closeRoom }, "Close this room"))));
+      h("button", { className: "big", onclick: again }, "New game"),
+      h("button", { className: "quiet", onclick: editPhotos }, "Edit photos"),
+      h("button", { className: "link", onclick: closeRoom }, "Close this room")),
+    h("p", { className: "small" }, "A new game starts from the lobby. Everyone stays in the room, and you can change the teams and settings first."),
+    sides && teamBoard(sides, players), sides && h("h2", {}, "Player by player"), board(rows, players)));
 }
 
 /* ---------- Start ---------- */
