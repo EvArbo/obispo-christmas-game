@@ -36,7 +36,8 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 3. Keep the host page open throughout. If it closes by accident, reopen it and the game carries on.
 
 - Closer guesses score more, up to 5,000 points a round. Highest total wins.
-- The first ten players to press **Guess** get a speed bonus: up to 50 points for the first, 45 for the second, down to 5 for the tenth. It shrinks along with the round score, so a wild guess earns almost nothing for being quick. Being first is worth about 9 miles: anyone closer by more than that still scores higher. To change it, edit `speedBonus` in `scoring.js`.
+- The first ten players to press **Guess** get a speed bonus: up to 250 points for the first, 225 for the second, down to 25 for the tenth. It shrinks along with the round score, so a wild guess earns almost nothing for being quick. At 250, being first is worth about 45 miles: anyone closer by more than that still scores higher.
+- In a team game, once everyone on one team has pressed **Guess**, the clock drops to 30 seconds for the others. It never adds time.
 - With **teams** (2 to 4, chosen in the lobby), everyone still guesses and only the team's best score of the round counts. Press **Choose the teams** to move people or shuffle.
 - A round ends when everyone has guessed, time runs out, or the host presses **End round now**.
 - **End the game** stops early and shows the winner. A round still being played then doesn't count.
@@ -44,16 +45,26 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 - Click a player's name on the host page to remove them.
 - When you're finished, **Close this room** deletes the game's data from Firebase.
 
+### Settings
+
+Open **Settings** in the lobby, during a round or on the results screen. They're remembered in your browser.
+
+- **Hot streak range**: how close a guess must be to keep a streak going. Starts at 50 miles.
+- **Speed bonus**: points for the first to guess, from 0 to 2,000. Starts at 250.
+- **Countdown**: seconds left once a whole team has guessed. Starts at 30; 0 turns it off.
+
+During a round, a new countdown applies right away. The other two apply from the next round.
+
 ### Modifiers
 
 Set these in the lobby for the first round, or on the results screen for the next one. Players see them at the top of the screen.
 
 - **2× points**: the next round is worth double.
-- **Speed is key**: the speed bonus goes up to 1,000 points for the first, 900 for the second, down to 100 for the tenth. One round only.
-- **Hot streaks**: every round in a row with 4,000+ points for distance (within about 200 miles) adds 10% to your next score, up to 50%. A round under 4,000 resets it. Stays on until you switch it off. In a team game the streak belongs to the team.
+- **Speed is key**: the speed bonus goes up to 1,000 points for the first, 900 for the second, down to 100 for the tenth (or double your usual bonus, if that's more). One round only.
+- **Hot streaks**: every round in a row with a guess inside the hot streak range adds 10% to your next score, up to 50%. A guess outside it resets the streak. Stays on until you switch it off. In a team game the streak belongs to the team.
 - **Swap players** (team games): move players between teams from the next round on. Teams keep the points they already have.
 
-The numbers are at the top of `scoring.js`.
+The starting numbers are at the top of `scoring.js`.
 
 ## Good to know
 

@@ -56,6 +56,9 @@ export function dist(km) {
   if (v < 0.1) return units === "mi" ? `${Math.round(v * 5280)} ft` : `${Math.round(v * 1000)} m`;
   return `${v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-US")} ${units}`;
 }
+export const KM_PER_UNIT = units === "mi" ? 1.609344 : 1;
+export { units };
+export const range = (km) => `${+(km / KM_PER_UNIT).toFixed(1)} ${units}`;
 export function clock(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -66,8 +69,17 @@ export const nth = (n) => n + (["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 
 // What's special about a round
 export const modChips = (mods, streak) => h("div", { className: "mods" },
   mods?.double && h("span", {}, "2× points"),
-  mods?.speed && h("span", {}, "Speed is key"),
-  mods?.streak && h("span", {}, streak || "Hot streaks"));
+  mods?.key && h("span", {}, "Speed is key"),
+  mods?.streak && h("span", {}, `${streak || "Hot streaks"}: within ${range(mods.streakKm)}`));
+
+// Clock for a round, and the notice when a team has finished and the others are on a countdown
+export function showClock(state) {
+  const t = now(), left = state.endsAt - t, el = $("#clock"), note = $("#rush");
+  if (!el) return;
+  el.textContent = t < state.startsAt ? "Get ready" : state.endsAt ? clock(left) : "No limit";
+  el.classList.toggle("urgent", t >= state.startsAt && state.endsAt > 0 && (left < 10000 || Boolean(state.rush)));
+  note.textContent = state.rush ? `${TEAMS[state.rush.team][0]} are all in. Hurry!` : "";
+}
 
 /* ---------- Pins ---------- */
 const COLORS = ["#c8202f", "#1f6fb5", "#7a3fa0", "#d9620f", "#0b7d6f", "#c42a7d", "#5a6b16", "#3a45b0",
@@ -252,7 +264,7 @@ export function teamBoard(rows, players, { me, result } = {}) {
     return h("li", { className: "team" + (of[me] === r.team ? " me" : "") },
       h("b", { className: "rank" }, r.rank), teamDot(r.team),
       h("span", { className: "who" }, r.name,
-        result && h("small", {}, `+${pts(t?.total || 0)}`, t?.streak > 0 && h("span", { className: "quick" }, `, ${t.streak} in a row over 4,000`))),
+        result && h("small", {}, `+${pts(t?.total || 0)}`, t?.streak > 0 && h("span", { className: "quick" }, `, ${t.streak} in a row within ${range(result.mods.streakKm)}`))),
       h("b", { className: "total" }, pts(r.total)),
       h("ul", {}, mine.map((id) => {
         const s = result?.scores?.[id];

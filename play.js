@@ -1,4 +1,4 @@
-import { $, h, fb, at, byJoin, now, connect, configured, setupNotice, pts, dist, nth, clock, colorOf, pinIcon,
+import { $, h, fb, at, byJoin, now, connect, configured, setupNotice, pts, dist, nth, range, showClock, colorOf, pinIcon,
   worldMap, gallery, drawReveal, board, finale,
   setTeams, teamNames, teamBoard, lobbyList, modChips } from "./common.js";
 import { standings, teamStandings, streakOf, streakMult } from "./scoring.js";
@@ -21,7 +21,7 @@ function joinScreen(note = "") {
   const go = h("button", { className: "big" }, "Join");
   show(h("main", { className: "sheet join" },
     h("h1", {}, "Where in the world was this photo taken?"),
-    h("p", {}, "Look at a family photo, drop your pin on the map, and get up to 5,000 points for being close. The first ten to guess get a small bonus."),
+    h("p", {}, "Look at a family photo, drop your pin on the map, and get up to 5,000 points for being close. The first ten to guess get a bonus."),
     h("form", { onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = true;
@@ -116,7 +116,7 @@ async function round() {
   const dock = h("div", { className: "dock" }, mapEl, btn);
   const stage = h("main", { className: "stage play" },
     h("div", { className: "photo", id: "photo" }, h("p", {}, "Loading photo…")),
-    h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" }),
+    h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" }), h("p", { id: "rush", role: "status" }),
       modChips(state.mods, hot > 1 && `${myTeam() != null ? "Team" : "Your"} streak ×${hot}`)),
     dock);
   show(stage);
@@ -190,7 +190,7 @@ function reveal() {
         s?.bonus > 0 && ` You were ${nth(s.place)} to guess, for a ${pts(s.bonus)}-point speed bonus.`,
         s?.pts > 0 && r.mods?.double && " Double points!",
         s?.pts > 0 && s.mult > (r.mods?.double ? 2 : 1) && ` ${t != null ? "Your team's" : "Your"} streak added ${Math.round((s.mult / (r.mods?.double ? 2 : 1) - 1) * 100)}%.`,
-        (side || s)?.streak > 0 && ` ${side ? "Your team has" : "You have"} ${(side || s).streak} in a row over 4,000, for ${Math.round((streakMult((side || s).streak) - 1) * 100)}% extra next round while streaks are on.`),
+        (side || s)?.streak > 0 && ` ${side ? "Your team has" : "You have"} ${(side || s).streak} in a row within ${range(r.mods.streakKm)}, for ${Math.round((streakMult((side || s).streak) - 1) * 100)}% extra next round while streaks are on.`),
       best && players[best] && h("p", {}, h("b", {}, best === uid ? `Your guess counted for team ${teamNames(r.teams)[t]}!` : `${players[best].name}'s guess counted for team ${teamNames(r.teams)[t]}.`)),
       r.answer.caption && h("h2", {}, r.answer.caption),
       r.teams ? teamBoard(teamStandings(teamNames(r.teams), results), players, { me: uid, result: r })
@@ -213,11 +213,8 @@ function final() {
 
 setInterval(() => {
   if (view !== "round" || state?.phase !== "round") return;
-  const t = now(), el = $("#clock");
-  const left = state.endsAt - t;
-  el.textContent = t < state.startsAt ? "Get ready" : state.endsAt ? clock(left) : "No limit";
-  el.classList.toggle("urgent", state.endsAt > 0 && left < 10000);
-  if (state.endsAt && left <= 0) lockRound?.();
+  showClock(state);
+  if (state.endsAt && now() >= state.endsAt) lockRound?.();
 }, 200);
 
 // Stop phones from dimming mid-game

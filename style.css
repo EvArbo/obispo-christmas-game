@@ -25,7 +25,7 @@ button.quiet:hover { background: #cddcd5; }
 button.link { background: none; padding: .3rem 0; font-weight: 600; text-decoration: underline; text-align: left; }
 button.big { font-size: 1.1rem; min-height: 52px; }
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-input[type=text], select { width: 100%; padding: .6rem .8rem; min-height: 46px; border: 2px solid #a9bdb4; border-radius: 10px; background: #fff; }
+input[type=text], input[type=number], select { width: 100%; padding: .6rem .8rem; min-height: 46px; border: 2px solid #a9bdb4; border-radius: 10px; background: #fff; }
 label { display: block; font-weight: 600; margin-bottom: 1rem; }
 label input, label select { margin-top: .3rem; font-weight: 400; }
 
@@ -138,6 +138,9 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .mods { display: flex; flex-wrap: wrap; gap: .35rem; }
 .mods:empty { display: none; }
 .mods span { padding: .05rem .55rem; border-radius: 6px; background: var(--gold); color: var(--ink); font-size: .88rem; font-weight: 800; }
+.hud #rush { flex-basis: 100%; margin: 0; text-align: center; font-weight: 800; }
+.hud #rush:empty { display: none; }
+.teams label .small { display: block; margin-top: .3rem; font-weight: 400; }
 .hud .mods { flex-basis: 100%; justify-content: center; padding-bottom: .2rem; }
 
 /* Teams */
