@@ -37,10 +37,23 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 
 - Closer guesses score more, up to 5,000 points a round. Highest total wins.
 - The first ten players to press **Guess** get a speed bonus: up to 50 points for the first, 45 for the second, down to 5 for the tenth. It shrinks along with the round score, so a wild guess earns almost nothing for being quick. Being first is worth about 9 miles: anyone closer by more than that still scores higher. To change it, edit `speedBonus` in `scoring.js`.
+- With **teams** (2 to 4, chosen in the lobby), everyone still guesses and only the team's best score of the round counts. Press **Choose the teams** to move people or shuffle.
 - A round ends when everyone has guessed, time runs out, or the host presses **End round now**.
+- **End the game** stops early and shows the winner. A round still being played then doesn't count.
 - If time runs out, a pin that was placed still counts, without a speed bonus.
 - Click a player's name on the host page to remove them.
 - When you're finished, **Close this room** deletes the game's data from Firebase.
+
+### Modifiers
+
+Set these in the lobby for the first round, or on the results screen for the next one. Players see them at the top of the screen.
+
+- **2× points**: the next round is worth double.
+- **Speed is key**: the speed bonus goes up to 1,000 points for the first, 900 for the second, down to 100 for the tenth. One round only.
+- **Hot streaks**: every round in a row with 4,000+ points for distance (within about 200 miles) adds 10% to your next score, up to 50%. A round under 4,000 resets it. Stays on until you switch it off. In a team game the streak belongs to the team.
+- **Swap players** (team games): move players between teams from the next round on. Teams keep the points they already have.
+
+The numbers are at the top of `scoring.js`.
 
 ## Good to know
 

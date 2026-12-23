@@ -1,11 +1,13 @@
 import { $, h, fb, at, byJoin, now, connect, configured, setupNotice, pts, dist, nth, clock, colorOf, pinIcon,
-  worldMap, gallery, drawReveal, board, finale } from "./common.js";
-import { standings } from "./scoring.js";
+  worldMap, gallery, drawReveal, board, finale,
+  setTeams, teamNames, teamBoard, lobbyList, modChips } from "./common.js";
+import { standings, teamStandings, streakOf, streakMult } from "./scoring.js";
 
 const app = $("#app");
 const show = (...kids) => app.replaceChildren(...kids);
 let uid, code = "", me = null, state = null, players = {}, results = {}, photo = null, subs = [], view = "";
 let pin = null, locked = false, lockRound = null;
+let shown = ""; // the phase and round on screen
 
 const clean = (s) => s.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
 
@@ -51,7 +53,7 @@ function enter(room) {
   code = room;
   localStorage.setItem("room", room);
   state = null;
-  view = "";
+  view = shown = "";
   keepAwake();
   subs = [
     fb.onValue(at(`${code}/players`), (s) => {
@@ -80,19 +82,26 @@ function leave() {
 
 /* ---------- Screens ---------- */
 function render() {
+  setTeams(state.teams);
+  // Someone joining or changing team shouldn't restart the round for everyone else.
+  const want = state.phase + (state.key || "");
+  if (shown === want) { if (view === "lobby") fillLobby(); return; }
   ({ lobby, round, reveal, final }[state.phase])();
+  if (view === state.phase) shown = want;
 }
+const myTeam = (t = state.teams) => (t?.n ? t.of?.[uid] : null);
 
 function lobby() {
   view = "lobby";
   show(h("main", { className: "sheet center" }, h("h1", {}, `You're in, ${me.name}`),
-    h("p", {}, "The host will start the game soon."),
-    h("ul", { id: "people", className: "people" })));
+    h("p", { id: "side" }), h("div", { id: "people" })));
   fillLobby();
 }
 function fillLobby() {
-  $("#people").replaceChildren(...Object.keys(players).map((id) =>
-    h("li", {}, h("span", { className: "dot", style: `background:${colorOf(players, id)}` }), players[id].name)));
+  const t = myTeam();
+  $("#side").textContent = (t != null ? `You're on team ${teamNames(state.teams)[t]}. Everyone guesses, and your team's best guess counts. ` : "") + "The host will start the game soon.";
+  $("#people").replaceChildren(lobbyList(players, (id) =>
+    h("li", {}, !state.teams && h("span", { className: "dot", style: `background:${colorOf(players, id)}` }), players[id].name)));
 }
 
 async function round() {
@@ -101,12 +110,14 @@ async function round() {
   locked = false;
   const { key } = state;
   let marker = null;
+  const hot = streakMult(streakOf(results, uid, myTeam()));
   const mapEl = h("div", { className: "map" });
   const btn = h("button", { className: "big", disabled: true, onclick: () => lock() }, "Place your pin on the map");
   const dock = h("div", { className: "dock" }, mapEl, btn);
   const stage = h("main", { className: "stage play" },
     h("div", { className: "photo", id: "photo" }, h("p", {}, "Loading photo…")),
-    h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" })),
+    h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" }),
+      modChips(state.mods, hot > 1 && `${myTeam() != null ? "Team" : "Your"} streak ×${hot}`)),
     dock);
   show(stage);
   showPhoto();
@@ -167,16 +178,23 @@ function reveal() {
   const r = results[state.key];
   if (!r) return; // its listener renders this again
   view = "reveal";
-  const s = r.scores?.[uid];
+  setTeams(r.teams);
+  const s = r.scores?.[uid], t = myTeam(r.teams), side = r.teamScores?.[t];
+  const best = side?.best;
   const mapEl = h("div", { className: "map" });
   show(h("main", { className: "stage reveal" }, mapEl,
     h("aside", { className: "side" },
-      h("p", { className: "score" }, h("b", {}, pts((s?.pts || 0) + (s?.bonus || 0))), " points"),
+      h("p", { className: "score" }, h("b", {}, pts(s?.total || 0)), " points"),
       h("div", { className: "meter" }, h("span", { style: `width:${(s?.pts || 0) / 50}%` })),
       h("p", {}, s?.km != null ? `Your pin was ${dist(s.km)} away.` : "You didn't place a pin this round.",
-        s?.bonus > 0 && ` You were ${nth(s.place)} to guess, for a ${s.bonus}-point speed bonus.`),
+        s?.bonus > 0 && ` You were ${nth(s.place)} to guess, for a ${pts(s.bonus)}-point speed bonus.`,
+        s?.pts > 0 && r.mods?.double && " Double points!",
+        s?.pts > 0 && s.mult > (r.mods?.double ? 2 : 1) && ` ${t != null ? "Your team's" : "Your"} streak added ${Math.round((s.mult / (r.mods?.double ? 2 : 1) - 1) * 100)}%.`,
+        (side || s)?.streak > 0 && ` ${side ? "Your team has" : "You have"} ${(side || s).streak} in a row over 4,000, for ${Math.round((streakMult((side || s).streak) - 1) * 100)}% extra next round while streaks are on.`),
+      best && players[best] && h("p", {}, h("b", {}, best === uid ? `Your guess counted for team ${teamNames(r.teams)[t]}!` : `${players[best].name}'s guess counted for team ${teamNames(r.teams)[t]}.`)),
       r.answer.caption && h("h2", {}, r.answer.caption),
-      board(standings(players, results), players, { me: uid, result: r }),
+      r.teams ? teamBoard(teamStandings(teamNames(r.teams), results), players, { me: uid, result: r })
+        : board(standings(players, results), players, { me: uid, result: r }),
       h("p", { className: "small" }, "The host will continue."))));
   drawReveal(worldMap(mapEl), r, players, uid);
 }
@@ -185,7 +203,9 @@ function final() {
   view = "final";
   const rows = standings(players, results);
   const mine = rows.find((r) => r.uid === uid);
-  show(h("main", { className: "sheet final" }, h("h1", {}, finale(rows)),
+  const sides = state.teams && teamStandings(teamNames(state.teams), results);
+  show(h("main", { className: "sheet final" }, h("h1", {}, sides ? finale(sides, true) : finale(rows)),
+    sides && teamBoard(sides, players, { me: uid }), sides && h("h2", {}, "Player by player"),
     mine && h("p", {}, `You scored ${pts(mine.total)} points in ${mine.rounds.length} ${mine.rounds.length === 1 ? "round" : "rounds"}.`),
     board(rows, players, { me: uid }),
     h("p", { className: "small" }, "Stay on this page if you're playing again.")));

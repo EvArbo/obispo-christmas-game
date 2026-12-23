@@ -63,10 +63,31 @@ export function clock(ms) {
 
 export const nth = (n) => n + (["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th");
 
+// What's special about a round
+export const modChips = (mods, streak) => h("div", { className: "mods" },
+  mods?.double && h("span", {}, "2× points"),
+  mods?.speed && h("span", {}, "Speed is key"),
+  mods?.streak && h("span", {}, streak || "Hot streaks"));
+
 /* ---------- Pins ---------- */
 const COLORS = ["#c8202f", "#1f6fb5", "#7a3fa0", "#d9620f", "#0b7d6f", "#c42a7d", "#5a6b16", "#3a45b0",
   "#8a4a22", "#1a7f37", "#a01848", "#2b6777", "#6d4bc9", "#a35a00", "#4a4f57"];
+// Teams for the round on screen: null or { n, of: { uid: team number } }. Pins take their team's colour.
+export const TEAMS = [["Reindeer", "#b81a2b"], ["Snowmen", "#1f6fb5"], ["Elves", "#1a7f37"], ["Penguins", "#7a3fa0"]];
+let teams = null;
+export const setTeams = (t) => (teams = t?.n ? { n: t.n, of: t.of || {} } : null);
+export const teamNames = (t) => TEAMS.slice(0, t.n).map((x) => x[0]);
+export const teamDot = (i) => h("span", { className: "dot", style: `background:${TEAMS[i][1]}` });
+// The lobby's player list, split up by team when there are teams
+export function lobbyList(players, row) {
+  const ids = Object.keys(players);
+  if (!teams) return h("ul", { className: "people" }, ids.map(row));
+  return h("div", { className: "sides" }, teamNames(teams).map((name, i) => h("section", {},
+    h("h3", {}, teamDot(i), name), h("ul", { className: "people" }, ids.filter((id) => teams.of[id] === i).map(row)))));
+}
+
 export function colorOf(players, uid) {
+  if (teams?.of[uid] != null) return TEAMS[teams.of[uid]][1];
   const ids = Object.keys(byJoin(players));
   return COLORS[Math.max(0, ids.indexOf(uid)) % COLORS.length];
 }
@@ -219,6 +240,29 @@ export function drawReveal(map, result, players, me) {
 }
 
 /* ---------- Scoreboards ---------- */
+const extras = (s) => [s?.bonus > 0 && `${nth(s.place)} to guess, +${pts(s.bonus)}`, s?.mult > 1 && s.pts > 0 && `then ×${s.mult}`].filter(Boolean).join(", ");
+
+// Teams with their members' guesses underneath. The guess that counted has a star.
+export function teamBoard(rows, players, { me, result } = {}) {
+  return h("ol", { className: "board" }, rows.map((r) => {
+    const t = result?.teamScores?.[r.team];
+    const of = result?.teams?.of || teams?.of || {};
+    const mine = Object.keys(players).filter((id) => of[id] === r.team)
+      .sort((a, b) => (result?.scores?.[b]?.total || 0) - (result?.scores?.[a]?.total || 0));
+    return h("li", { className: "team" + (of[me] === r.team ? " me" : "") },
+      h("b", { className: "rank" }, r.rank), teamDot(r.team),
+      h("span", { className: "who" }, r.name,
+        result && h("small", {}, `+${pts(t?.total || 0)}`, t?.streak > 0 && h("span", { className: "quick" }, `, ${t.streak} in a row over 4,000`))),
+      h("b", { className: "total" }, pts(r.total)),
+      h("ul", {}, mine.map((id) => {
+        const s = result?.scores?.[id];
+        return h("li", { className: t && t.best === id ? "best" : "" }, h("span", { className: "name" }, players[id].name),
+          result && h("span", {}, s?.km != null ? `${dist(s.km)}, ${pts(s.total)}` : "No guess",
+            s?.bonus > 0 && h("small", { className: "quick" }, ` (${nth(s.place)})`)));
+      })));
+  }));
+}
+
 export function board(rows, players, { me, result } = {}) {
   return h("ol", { className: "board" }, rows.map((r) => {
     const s = result?.scores?.[r.uid];
@@ -227,15 +271,15 @@ export function board(rows, players, { me, result } = {}) {
       bauble(r.name, colorOf(players, r.uid)),
       h("span", { className: "who" }, r.name,
         result && h("small", {}, s?.km != null ? `${dist(s.km)} away, +${pts(s.pts)}` : "No guess, +0"),
-        s?.bonus > 0 && h("small", { className: "quick" }, `${nth(s.place)} to guess, +${s.bonus}`)),
+        extras(s) && h("small", { className: "quick" }, extras(s))),
       h("b", { className: "total" }, pts(r.total)));
   }));
 }
 
-export function finale(rows) {
+export function finale(rows, plural) {
   const top = rows.length ? rows.filter((r) => r.rank === 1).map((r) => r.name) : [];
   const names = top.length > 1 ? `${top.slice(0, -1).join(", ")} and ${top.at(-1)}` : top[0];
-  return top.length ? `${names} ${top.length > 1 ? "tie for the win" : "wins"}!` : "Game over";
+  return top.length ? `${names} ${top.length > 1 ? "tie for the win" : plural ? "win" : "wins"}!` : "Game over";
 }
 
 export const setupNotice = () =>

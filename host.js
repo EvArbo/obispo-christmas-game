@@ -1,6 +1,7 @@
 import { $, h, fb, at, byJoin, now, connect, configured, emu, setupNotice, clock, bauble, colorOf, starIcon,
-  worldMap, gallery, dist, drawReveal, board, finale } from "./common.js";
-import { score, speedBonus, distanceKm, standings } from "./scoring.js";
+  worldMap, gallery, dist, drawReveal, board, finale,
+  TEAMS, setTeams, teamNames, teamDot, teamBoard, lobbyList, modChips } from "./common.js";
+import { scoreRound, distanceKm, standings, teamStandings } from "./scoring.js";
 import { allPhotos, savePhoto, removePhoto, readPhoto, newPhoto, shots, parseCoords, searchPlace } from "./library.js";
 
 const app = $("#app");
@@ -10,6 +11,7 @@ const MAX_SHOTS = 8;    // photos per location, so phones can load them quickly
 
 let uid, photos = [], session = null, state = null, players = {}, results = {}, guesses = {};
 let subs = [], unwatchGuesses = null, busy = false, view = "";
+let shown = ""; // the phase and round on screen
 let picked = null; // photos chosen so far while grouping
 let opts = { rounds: 5, limit: 60 };
 
@@ -242,6 +244,7 @@ async function openRoom() {
 function enterRoom() {
   leaveSubs();
   state = null;
+  shown = "";
   const { code } = session;
   subs = [
     fb.onValue(at(`${code}/players`), (s) => { players = byJoin(s.val()); refresh(); }),
@@ -271,6 +274,83 @@ const joinUrl = () => {
   u.searchParams.set("room", session.code);
   return u.href;
 };
+
+/* ---------- Teams and modifiers ---------- */
+const teamsNow = () => (session.teams?.n ? session.teams : null);
+const teamSize = (t) => Object.keys(players).filter((id) => session.teams.of[id] === t).length;
+// Puts anyone without a team on the smallest one.
+function placeEveryone() {
+  const t = teamsNow();
+  if (!t) return false;
+  const lost = Object.keys(players).filter((id) => !(t.of[id] < t.n));
+  for (const id of lost) {
+    const sizes = Array.from({ length: t.n }, (_, i) => teamSize(i));
+    t.of[id] = sizes.indexOf(Math.min(...sizes));
+  }
+  if (lost.length) saveSession();
+  return lost.length > 0;
+}
+const sendTeams = () => fb.set(at(`${session.code}/state/teams`), teamsNow()).catch(fail);
+function setTeamCount(n) {
+  session.teams = n ? { n, of: {} } : null;
+  placeEveryone();
+  saveSession();
+  sendTeams();
+}
+
+// Pick who's on which team. In the lobby it takes effect at once, during a game from the next round.
+function teamEditor() {
+  const { n, of } = session.teams;
+  let draft = { ...of };
+  const totals = Object.fromEntries(standings(players, state.phase === "lobby" ? {} : results).map((r) => [r.uid, r.total]));
+  const list = h("div", { className: "swap" });
+  const note = h("p", { className: "note", role: "status" });
+  const done = h("button", { type: "button", onclick: () => {
+    session.teams.of = { ...session.teams.of, ...draft };
+    saveSession();
+    if (state.phase === "lobby") sendTeams();
+    dlg.close();
+  } }, "Save teams");
+  const draw = () => {
+    const ids = Object.keys(players);
+    const sizes = Array.from({ length: n }, (_, i) => ids.filter((id) => draft[id] === i).length);
+    note.textContent = sizes.includes(0) ? "Every team needs at least one player." : "";
+    done.disabled = sizes.includes(0);
+    list.replaceChildren(...ids.map((id) => h("div", { className: "row" },
+      h("span", { className: "who" }, players[id].name, state.phase !== "lobby" && h("small", {}, `${(totals[id] || 0).toLocaleString("en-US")} points so far`)),
+      h("span", { className: "pick", role: "group", "aria-label": `Team for ${players[id].name}` },
+        Array.from({ length: n }, (_, i) => h("button", { type: "button", "aria-pressed": String(draft[id] === i), style: `--c:${TEAMS[i][1]}`,
+          onclick: () => { draft[id] = i; draw(); } }, TEAMS[i][0]))))));
+  };
+  const dlg = h("dialog", { className: "editor teams", onclose: () => dlg.remove() },
+    h("h2", {}, "Choose the teams"),
+    h("p", { className: "small" }, state.phase === "lobby" ? "New players join the smallest team." : "Changes count from the next round on. Each team keeps the points it already has."),
+    list, note,
+    h("div", { className: "row" },
+      h("button", { type: "button", className: "link", onclick: () => {
+        Object.keys(players).map((id) => [Math.random(), id]).sort((a, b) => a[0] - b[0]).forEach(([, id], i) => (draft[id] = i % n));
+        draw();
+      } }, "Shuffle"),
+      h("span", { className: "gap" }),
+      h("button", { type: "button", className: "quiet", onclick: () => dlg.close() }, "Cancel"), done));
+  draw();
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+// Switches for the round that comes next. Double points and speed last one round, streaks stay on.
+function modSwitches() {
+  const next = (session.next ||= {});
+  const one = (key, label, title) => h("button", { type: "button", title, "aria-pressed": String(!!next[key]), onclick: (e) => {
+    next[key] = !next[key];
+    e.currentTarget.setAttribute("aria-pressed", next[key]);
+    saveSession();
+  } }, label);
+  return h("div", { className: "switches", role: "group", "aria-label": "Next round" },
+    one("double", "2× points", "The next round is worth double"),
+    one("speed", "Speed is key", "In the next round, being quick is worth up to 1,000 points"),
+    one("streak", "Hot streaks", "Every round in a row over 4,000 points adds 10% to the next score, up to 50%. Stays on until you switch it off."));
+}
 
 /* ---------- Game flow ---------- */
 const startGame = guard(async () => {
@@ -305,11 +385,16 @@ async function startRound(round) {
   await sendPhotos(round);
   const key = `g${session.game}r${round}`;
   // Only the first round's photos still have to load now.
+  placeEveryone();
+  const mods = { ...session.next };
   const startsAt = now() + READY_MS + (round === 1 ? (shots(p).length - 1) * 1000 : 0);
   await fb.set(at(`${session.code}/state`), {
     phase: "round", key, round, total: session.order.length, startsAt,
     endsAt: session.limit ? startsAt + session.limit * 1000 : 0,
+    mods, teams: teamsNow(),
   });
+  session.next = { streak: !!mods.streak };
+  saveSession();
   p.played = true;
   await savePhoto(p);
 }
@@ -327,22 +412,17 @@ function notePlaces(key, list) {
 
 const finishRound = guard(async () => {
   if (state?.phase !== "round") return;
-  const { key, round, total } = state;
+  const { key, round, total, mods = {} } = state;
   const p = photos.find((x) => x.id === session.order[round - 1]);
   const got = (await fb.get(at(`${session.code}/guesses/${key}`))).val() || {};
   const answer = { lat: p.lat, lng: p.lng, caption: p.caption || "" };
-  const scores = {};
   notePlaces(key, got);
-  for (const id of Object.keys(players)) {
-    const g = got[id];
-    if (!g) { scores[id] = { pts: 0 }; continue; }
-    const km = distanceKm(g, answer);
-    const place = session.places.by[id] || 0; // 0: placed a pin but never pressed "Guess"
-    scores[id] = { lat: g.lat, lng: g.lng, km, pts: score(km), place, bonus: speedBonus(place, score(km)) };
-  }
+  placeEveryone();
+  const teams = teamsNow();
+  const { scores, teamScores } = scoreRound({ answer, guesses: got, players, places: session.places.by, mods, teams, results });
   await fb.update(at(session.code), {
-    [`results/${key}`]: { round, answer, scores },
-    state: { phase: "reveal", key, round, total },
+    [`results/${key}`]: { round, answer, scores, teamScores, mods, teams },
+    state: { phase: "reveal", key, round, total, teams },
   });
   if (round < total) sendPhotos(round + 1).catch(() => {}); // "Next round" tries again
 });
@@ -350,11 +430,20 @@ const finishRound = guard(async () => {
 const next = guard(async () => {
   if (state.phase !== "reveal") return;
   if (state.round < state.total) await startRound(state.round + 1);
-  else await fb.set(at(`${session.code}/state`), { phase: "final" });
+  else await showFinal();
+});
+
+const showFinal = () => fb.set(at(`${session.code}/state`), { phase: "final", teams: teamsNow() });
+// Stop before the last round. A round still being played doesn't count.
+const stopEarly = guard(async () => {
+  const playing = state.phase === "round";
+  if (!confirm(playing ? "End the game now? This round won't count." : "End the game now and show the winner?")) return;
+  if (Object.keys(results).length) await showFinal();
+  else await fb.set(at(`${session.code}/state`), { phase: "lobby", teams: teamsNow() });
 });
 
 const again = guard(async () => {
-  await fb.set(at(`${session.code}/state`), { phase: "lobby" });
+  await fb.set(at(`${session.code}/state`), { phase: "lobby", teams: teamsNow() });
 });
 
 const kick = (id) => {
@@ -377,12 +466,17 @@ function checkAllIn() {
 
 /* ---------- Host screens ---------- */
 function render() {
+  setTeams(state.teams);
+  const want = state.phase + (state.key || "");
+  if (shown === want) return refresh(); // same screen, only the teams changed
   if (state.phase !== "round") { unwatchGuesses?.(); unwatchGuesses = null; }
   ({ lobby, round: roundView, reveal, final }[state.phase])();
+  if (view === state.phase) shown = want;
 }
 // Player list changes without a change of phase
 function refresh() {
   if (!state) return;
+  if (["lobby", "round"].includes(state.phase) && placeEveryone()) sendTeams();
   if (view === "lobby") fillLobby();
   if (view === "round") { fillRound(); checkAllIn(); }
 }
@@ -405,10 +499,14 @@ function lobby() {
       h("p", { className: "code", "aria-label": "Room code" }, session.code),
       h("p", { className: "small url" }, joinUrl())),
     h("section", {},
-      h("h2", { id: "count" }), h("ul", { id: "people", className: "people" }),
+      h("h2", { id: "count" }), h("div", { id: "people" }),
       h("div", { className: "row" },
+        h("label", {}, "Teams", h("select", { onchange: (e) => setTeamCount(+e.target.value) },
+          [[0, "No teams"], [2, "2 teams"], [3, "3 teams"], [4, "4 teams"]].map(([v, t]) => h("option", { value: v, selected: (session.teams?.n || 0) === v }, t)))),
         pick("Rounds", "rounds", Array.from({ length: max }, (_, i) => [i + 1, String(i + 1)])),
         pick("Time per round", "limit", [[30, "30 seconds"], [60, "1 minute"], [90, "1½ minutes"], [120, "2 minutes"], [180, "3 minutes"], [300, "5 minutes"], [0, "No limit"]])),
+      h("button", { id: "choose", className: "quiet", onclick: teamEditor }, "Choose the teams"),
+      h("p", { className: "mods-title" }, "For the first round"), modSwitches(),
       h("p", { className: "small" }, `${fresh} of ${max} rounds not played yet. Those come up first.`),
       h("div", { className: "row" },
         h("button", { id: "start", className: "big", onclick: startGame }, "Start the game"),
@@ -419,8 +517,12 @@ function lobby() {
 function fillLobby() {
   const ids = Object.keys(players);
   $("#count").textContent = ids.length ? `${ids.length} ${ids.length === 1 ? "player" : "players"} in` : "Waiting for players";
-  $("#start").disabled = !ids.length;
-  $("#people").replaceChildren(...ids.map((id) => h("li", {},
+  const t = teamsNow();
+  const empty = t && Array.from({ length: t.n }, (_, i) => teamSize(i)).includes(0);
+  $("#start").disabled = !ids.length || empty;
+  $("#start").textContent = ids.length && empty ? "Every team needs a player" : "Start the game";
+  $("#choose").classList.toggle("hidden", !t || !ids.length);
+  $("#people").replaceChildren(lobbyList(players, (id) => h("li", {},
     h("button", { title: `Remove ${players[id].name}`, onclick: () => kick(id) }, bauble(players[id].name, colorOf(players, id)), players[id].name))));
 }
 
@@ -430,9 +532,11 @@ function roundView() {
   const p = photos.find((x) => x.id === session.order[state.round - 1]);
   const photo = h("div", { className: "photo" });
   show(h("main", { className: "stage" }, photo,
-    h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" })),
+    h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" }), modChips(state.mods)),
     h("aside", { className: "side" }, h("h2", { id: "count" }), h("ul", { id: "people", className: "people" }),
-      h("button", { className: "quiet", onclick: finishRound }, "End round now"))));
+      h("div", { className: "foot" },
+        h("button", { className: "quiet", onclick: finishRound }, "End round now"),
+        h("button", { className: "link", onclick: stopEarly }, "End the game")))));
   if (p) gallery(photo, shots(p), "Photo to locate");
   fillRound();
   unwatchGuesses?.();
@@ -454,6 +558,7 @@ function reveal() {
   const r = results[state.key];
   if (!r) return; // its listener renders this again
   view = "reveal";
+  setTeams(r.teams);
   const mapEl = h("div", { className: "map" });
   const p = photos.find((x) => x.id === session.order[state.round - 1]);
   const last = state.round === state.total;
@@ -465,8 +570,17 @@ function reveal() {
   show(h("main", { className: "stage reveal" }, views,
     h("aside", { className: "side" },
       h("h2", {}, r.answer.caption || `Round ${state.round} of ${state.total}`),
-      board(standings(players, results), players, { result: r }),
-      h("button", { className: "big", onclick: next }, last ? "Show the winner" : "Next round"))));
+      modChips(r.mods),
+      r.teams ? teamBoard(teamStandings(teamNames(r.teams), results), players, { result: r })
+        : board(standings(players, results), players, { result: r }),
+      h("div", { className: "foot" },
+        !last && h("p", { className: "mods-title" }, "For the next round"),
+        !last && modSwitches(),
+        h("button", { className: "big", onclick: next }, last ? "Show the winner" : "Next round"),
+        !last && h("div", { className: "row" },
+          r.teams && h("button", { className: "link", onclick: teamEditor }, "Swap players"),
+          h("span", { className: "gap" }),
+          h("button", { className: "link", onclick: stopEarly }, "End the game"))))));
   if (p) {
     // Wide photos sit above the map, tall ones beside it.
     const img = new Image();
@@ -482,8 +596,10 @@ function reveal() {
 function final() {
   view = "final";
   const rows = standings(players, results);
+  const sides = state.teams && teamStandings(teamNames(state.teams), results);
   show(h("main", { className: "sheet final" },
-    h("h1", {}, finale(rows)), board(rows, players),
+    h("h1", {}, sides ? finale(sides, true) : finale(rows)),
+    sides && teamBoard(sides, players), sides && h("h2", {}, "Player by player"), board(rows, players),
     h("div", { className: "row" },
       h("button", { className: "big", onclick: again }, "Play again"),
       h("button", { className: "quiet", onclick: closeRoom }, "Close this room"))));

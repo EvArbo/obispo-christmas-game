@@ -111,7 +111,7 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .map { cursor: crosshair; background: #d4dadc; }
 .map .leaflet-grab { cursor: crosshair; }
 .stage .leaflet-touch .leaflet-bar a { width: 42px; height: 42px; line-height: 42px; font-size: 24px; }
-.hud { position: absolute; z-index: 1000; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: .9rem; align-items: baseline; padding: .35rem 1.1rem; border-radius: 10px; background: var(--pine-deep); color: #fff; white-space: nowrap; }
+.hud { position: absolute; z-index: 1000; top: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .9rem; align-items: baseline; width: max-content; max-width: calc(100% - 16px); padding: .35rem 1.1rem; border-radius: 10px; background: var(--pine-deep); color: #fff; white-space: nowrap; }
 .hud b { font-size: 1.35rem; color: var(--gold); }
 .hud .urgent { color: #fff; background: var(--berry); padding: 0 .5rem; border-radius: 6px; }
 .dock { position: absolute; z-index: 900; right: 18px; bottom: 18px; width: 360px; display: grid; gap: 8px; }
@@ -120,7 +120,47 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .dock.open .map { height: min(62vh, 600px); }
 .host .stage, .reveal { grid-template-columns: minmax(0, 1fr) 23rem; }
 .side { background: var(--snow); padding: 1.4rem; overflow-y: auto; }
-.side > button { width: 100%; position: sticky; bottom: 0; box-shadow: 0 1rem 0 10px var(--snow); }
+.side > .mods { margin-bottom: .6rem; }
+.foot { position: sticky; bottom: -1.4rem; margin: 0 -1.4rem -1.4rem; padding: .7rem 1.4rem .5rem; background: var(--snow); border-top: 1px solid #cddcd5; display: grid; gap: .5rem; z-index: 1; }
+.foot > .link { justify-self: center; }
+.foot .link { min-height: 32px; }
+.foot .switches { flex-wrap: nowrap; }
+.foot .switches button { padding: .4rem .3rem; font-size: .88rem; }
+
+/* Modifiers */
+.switches { display: flex; flex-wrap: wrap; gap: .4rem; }
+.lobby .switches { margin-bottom: 1rem; }
+.mods-title { margin: 0 0 .3rem; font-weight: 600; font-size: .92rem; }
+.foot .mods-title { margin: 0; }
+.switches button { flex: 1 1 auto; padding: .4rem .7rem; font-size: .92rem; background: #fff; color: var(--pine); box-shadow: inset 0 0 0 2px #a9bdb4; }
+.switches button:hover { background: var(--frost); }
+.switches button[aria-pressed=true] { background: var(--gold); color: var(--ink); box-shadow: none; }
+.mods { display: flex; flex-wrap: wrap; gap: .35rem; }
+.mods:empty { display: none; }
+.mods span { padding: .05rem .55rem; border-radius: 6px; background: var(--gold); color: var(--ink); font-size: .88rem; font-weight: 800; }
+.hud .mods { flex-basis: 100%; justify-content: center; padding-bottom: .2rem; }
+
+/* Teams */
+h3 { display: flex; align-items: center; gap: .45rem; margin: 0 0 .5rem; font-size: 1rem; }
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0 1.2rem; }
+#choose { margin-bottom: 1rem; }
+.board .team { flex-wrap: wrap; }
+.board .team > .who { font-weight: 800; font-size: 1.1rem; }
+.board .team ul { flex-basis: 100%; list-style: none; margin: 0; padding: 0 0 0 2.2rem; font-size: .92rem; }
+.board .team ul li { display: flex; justify-content: space-between; gap: 0 .6rem; padding: .1rem 0; border: 0; color: var(--soft); }
+.board .team ul small { display: inline; }
+.board .team .name { min-width: 0; overflow-wrap: anywhere; }
+.board .team .name + span { white-space: nowrap; }
+.board .team .best { color: var(--ink); font-weight: 800; }
+.board .team .best > span:first-child::after { content: " ★"; color: #a87400; }
+.editor.teams[open] { display: block; width: min(100vw - 1.5rem, 40rem); padding: 1.5rem; overflow-y: auto; }
+.swap { margin-bottom: 1rem; }
+.swap .row { padding: .35rem 0; border-bottom: 1px solid #cddcd5; }
+.swap .who { flex: 1 1 8rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.swap small { display: block; font-weight: 400; color: var(--soft); }
+.pick { display: flex; gap: .3rem; }
+.pick button { padding: .3rem .7rem; min-height: 38px; font-size: .9rem; background: var(--frost); color: var(--pine); }
+.pick button[aria-pressed=true] { background: var(--c); color: #fff; }
 .host .stage:not(.reveal) .hud { left: calc((100% - 23rem) / 2); }
 .host .stage:not(.reveal) .people { display: grid; grid-template-columns: 1fr 1fr; }
 .host .stage:not(.reveal) .people li:not(.in) { opacity: .5; }
