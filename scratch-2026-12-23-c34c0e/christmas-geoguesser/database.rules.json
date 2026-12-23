@@ -1,0 +1,50 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        ".write": "auth != null && data.child('host').val() === auth.uid && !newData.exists()",
+        "host": {
+          ".read": "auth != null",
+          ".write": "auth != null && !data.exists()",
+          ".validate": "newData.val() === auth.uid"
+        },
+        "state": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms/' + $room + '/host').val() === auth.uid"
+        },
+        "photo": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms/' + $room + '/host').val() === auth.uid"
+        },
+        "results": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms/' + $room + '/host').val() === auth.uid"
+        },
+        "players": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && ((auth.uid === $uid && root.child('rooms/' + $room + '/host').exists()) || (root.child('rooms/' + $room + '/host').val() === auth.uid && !newData.exists()))",
+            ".validate": "newData.hasChildren(['name', 'joinedAt'])",
+            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+            "joinedAt": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "guesses": {
+          ".read": "auth != null && root.child('rooms/' + $room + '/host').val() === auth.uid",
+          "$key": {
+            "$uid": {
+              ".read": "auth != null && auth.uid === $uid",
+              ".write": "auth != null && auth.uid === $uid && newData.exists() && data.child('final').val() !== true && root.child('rooms/' + $room + '/players/' + $uid).exists() && root.child('rooms/' + $room + '/state/phase').val() === 'round' && root.child('rooms/' + $room + '/state/key').val() === $key && (root.child('rooms/' + $room + '/state/endsAt').val() === 0 || now < root.child('rooms/' + $room + '/state/endsAt').val() + 1500)",
+              ".validate": "newData.hasChildren(['lat', 'lng', 'final'])",
+              "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+              "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+              "final": { ".validate": "newData.isBoolean()" },
+              "$other": { ".validate": false }
+            }
+          }
+        }
+      }
+    }
+  }
+}
