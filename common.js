@@ -61,6 +61,8 @@ export function clock(ms) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+export const nth = (n) => n + (["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th");
+
 /* ---------- Pins ---------- */
 const COLORS = ["#c8202f", "#1f6fb5", "#7a3fa0", "#d9620f", "#0b7d6f", "#c42a7d", "#5a6b16", "#3a45b0",
   "#8a4a22", "#1a7f37", "#a01848", "#2b6777", "#6d4bc9", "#a35a00", "#4a4f57"];
@@ -157,6 +159,41 @@ export function photoViewer(el, src, alt) {
   return map;
 }
 
+// One or more photos of the same place. Each keeps its own zoom while you switch between them.
+export function gallery(el, list, alt) {
+  const views = [];
+  let i = 0;
+  const count = h("span", { "aria-live": "polite" });
+  const go = (to) => {
+    i = (to + list.length) % list.length;
+    if (!views[i]) {
+      const shot = h("div", { className: "shot" });
+      el.append(shot);
+      views[i] = { shot, map: photoViewer(shot, list[i], list.length > 1 ? `${alt}, ${i + 1} of ${list.length}` : alt) };
+    }
+    views.forEach((v, n) => (v.shot.style.visibility = n === i ? "" : "hidden"));
+    count.textContent = `Photo ${i + 1} of ${list.length}`;
+  };
+  el.replaceChildren();
+  go(0);
+  if (list.length < 2) return;
+  el.append(h("div", { className: "flip" },
+    h("button", { type: "button", "aria-label": "Previous photo", onclick: () => go(i - 1) }, "‹"), count,
+    h("button", { type: "button", "aria-label": "Next photo", onclick: () => go(i + 1) }, "›")));
+  // Swipe to switch, unless the photo is zoomed in and the finger is moving it around.
+  let from = null;
+  el.addEventListener("touchstart", (e) => {
+    const { map } = views[i];
+    from = e.touches.length === 1 && map._loaded && map.getZoom() < map.getMinZoom() + 0.05 ? e.touches[0] : null;
+  }, { passive: true, capture: true });
+  el.addEventListener("touchend", (e) => {
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from.clientX, dy = e.changedTouches[0].clientY - from.clientY;
+    from = null;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > 2 * Math.abs(dy)) go(i + (dx < 0 ? 1 : -1));
+  }, { passive: true, capture: true });
+}
+
 // Star on the answer, a pin and dashed line for every guess.
 export function drawReveal(map, result, players, me) {
   const { lat, lng } = result.answer;
@@ -189,7 +226,8 @@ export function board(rows, players, { me, result } = {}) {
       h("b", { className: "rank" }, r.rank),
       bauble(r.name, colorOf(players, r.uid)),
       h("span", { className: "who" }, r.name,
-        result && h("small", {}, s?.km != null ? `${dist(s.km)} away, +${pts(s.pts)}` : "No guess, +0")),
+        result && h("small", {}, s?.km != null ? `${dist(s.km)} away, +${pts(s.pts)}` : "No guess, +0"),
+        s?.bonus > 0 && h("small", { className: "quick" }, `${nth(s.place)} to guess, +${s.bonus}`)),
       h("b", { className: "total" }, pts(r.total)));
   }));
 }

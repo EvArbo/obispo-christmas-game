@@ -4,6 +4,11 @@ const WORLD_MAP_KM = 14916.862;
 
 export const score = (km) => Math.round(5000 * Math.exp((-10 * km) / WORLD_MAP_KM));
 
+// Small extra for pressing "Guess" early: up to 50 for the first player, then 45, 40 and so on down to 5 for the tenth.
+// It shrinks along with the round score, so a wild guess earns next to nothing for being quick. That also means
+// being first is worth the same everywhere: about 15 km (9 mi). Anyone closer by more than that still wins the round.
+export const speedBonus = (place, pts) => (place ? Math.round((Math.max(0, 55 - 5 * place) * pts) / 5000) : 0);
+
 export function distanceKm(a, b) {
   const r = Math.PI / 180;
   const h =
@@ -18,7 +23,7 @@ export function standings(players, results) {
   const rows = Object.entries(players || {}).map(([uid, p]) => ({
     uid,
     name: p.name,
-    rounds: rounds.map((r) => r.scores?.[uid]?.pts || 0),
+    rounds: rounds.map((r) => (r.scores?.[uid]?.pts || 0) + (r.scores?.[uid]?.bonus || 0)),
   }));
   for (const r of rows) r.total = r.rounds.reduce((a, b) => a + b, 0);
   rows.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));

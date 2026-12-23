@@ -17,6 +17,13 @@ export const allPhotos = async () => (await tx("readonly", (s) => s.getAll())).s
 export const savePhoto = (p) => tx("readwrite", (s) => s.put(p));
 export const removePhoto = (id) => tx("readwrite", (s) => s.delete(id));
 
+// Every photo of one location, the main one first
+export const shots = (p) => [p.data, ...(p.more || [])];
+export const newPhoto = (data, extra) => ({
+  id: crypto.randomUUID(), added: Date.now() + performance.now() / 1e6, data, more: [],
+  lat: null, lng: null, caption: "", played: false, ...extra,
+});
+
 const loadImage = (blob) => new Promise((ok, no) => {
   const img = new Image();
   img.onload = () => ok(img);
@@ -35,7 +42,7 @@ async function decode(file) {
 }
 
 // Shrinks the photo and drops its metadata, so the location can't be read out of the image itself.
-export async function importPhoto(file) {
+export async function readPhoto(file) {
   let gps = null;
   try {
     const exifr = await import("https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.esm.mjs");
@@ -49,12 +56,7 @@ export async function importPhoto(file) {
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   URL.revokeObjectURL(img.src);
   const ok = gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude) && (gps.latitude || gps.longitude);
-  const photo = {
-    id: crypto.randomUUID(), added: Date.now() + performance.now() / 1e6, data: c.toDataURL("image/jpeg", 0.82),
-    lat: ok ? gps.latitude : null, lng: ok ? gps.longitude : null, caption: "", played: false,
-  };
-  await savePhoto(photo);
-  return photo;
+  return newPhoto(c.toDataURL("image/jpeg", 0.82), ok && { lat: gps.latitude, lng: gps.longitude });
 }
 
 // "48.85, 2.29", "48.85° N, 2.29° W" or a full Google Maps link

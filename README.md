@@ -25,6 +25,8 @@ Your photos are never part of the repository.
 
 Open the **live** `host.html` on the laptop you'll use on the day, and add your photos there. They're saved in that one browser, so don't use a private window. Locations are read from the photo when available; otherwise search for a place, paste coordinates or click the map.
 
+**Several photos of one place:** press **Group photos**, click the ones that belong together, then **Group**. They become one round with one location, and players flip or swipe between them. You can also click a photo and choose **Add photos of this place**. To undo it, click the group, pick a photo and choose **Make its own round**. A round can have up to 8 photos.
+
 **Save a backup** downloads your photos and locations as one file, which you can restore in another browser.
 
 ## 4. Play
@@ -34,14 +36,15 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 3. Keep the host page open throughout. If it closes by accident, reopen it and the game carries on.
 
 - Closer guesses score more, up to 5,000 points a round. Highest total wins.
+- The first ten players to press **Guess** get a speed bonus: up to 50 points for the first, 45 for the second, down to 5 for the tenth. It shrinks along with the round score, so a wild guess earns almost nothing for being quick. Being first is worth about 9 miles: anyone closer by more than that still scores higher. To change it, edit `speedBonus` in `scoring.js`.
 - A round ends when everyone has guessed, time runs out, or the host presses **End round now**.
-- If time runs out, a pin that was placed still counts.
+- If time runs out, a pin that was placed still counts, without a speed bonus.
 - Click a player's name on the host page to remove them.
 - When you're finished, **Close this room** deletes the game's data from Firebase.
 
 ## Good to know
 
-- Each photo is sent to Firebase when its round starts, and its location only when the round ends. Anyone with the room code could join and see the current photo.
+- A round's photos are sent to Firebase just before it starts (while the previous results are showing), and the location only when the round ends. Anyone with the room code could join and see the current photo.
 - Place searches on the host page go to OpenStreetMap. Maps come from Esri.
 - GeoGuessr doesn't publish its formula. This uses the community-derived one for world maps: `5000 × e^(−10 × km ÷ 14916.862)`.
 - To show kilometres, change `units` in `config.js`.

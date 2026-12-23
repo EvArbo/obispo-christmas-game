@@ -1,5 +1,5 @@
-import { $, h, fb, at, byJoin, now, connect, configured, setupNotice, pts, dist, clock, colorOf, pinIcon,
-  worldMap, photoViewer, drawReveal, board, finale } from "./common.js";
+import { $, h, fb, at, byJoin, now, connect, configured, setupNotice, pts, dist, nth, clock, colorOf, pinIcon,
+  worldMap, gallery, drawReveal, board, finale } from "./common.js";
 import { standings } from "./scoring.js";
 
 const app = $("#app");
@@ -19,7 +19,7 @@ function joinScreen(note = "") {
   const go = h("button", { className: "big" }, "Join");
   show(h("main", { className: "sheet join" },
     h("h1", {}, "Where in the world was this photo taken?"),
-    h("p", {}, "Look at a family photo, drop your pin on the map, and get up to 5,000 points for being close."),
+    h("p", {}, "Look at a family photo, drop your pin on the map, and get up to 5,000 points for being close. The first ten to guess get a small bonus."),
     h("form", { onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = true;
@@ -160,8 +160,7 @@ function showPhoto() {
   const el = $("#photo");
   if (view !== "round" || !el || el.dataset.key || photo?.key !== state?.key) return;
   el.dataset.key = photo.key;
-  el.replaceChildren();
-  photoViewer(el, photo.data, "Photo to locate");
+  gallery(el, photo.photos, "Photo to locate");
 }
 
 function reveal() {
@@ -172,9 +171,10 @@ function reveal() {
   const mapEl = h("div", { className: "map" });
   show(h("main", { className: "stage reveal" }, mapEl,
     h("aside", { className: "side" },
-      h("p", { className: "score" }, h("b", {}, pts(s?.pts || 0)), " points"),
+      h("p", { className: "score" }, h("b", {}, pts((s?.pts || 0) + (s?.bonus || 0))), " points"),
       h("div", { className: "meter" }, h("span", { style: `width:${(s?.pts || 0) / 50}%` })),
-      h("p", {}, s?.km != null ? `Your pin was ${dist(s.km)} away.` : "You didn't place a pin this round."),
+      h("p", {}, s?.km != null ? `Your pin was ${dist(s.km)} away.` : "You didn't place a pin this round.",
+        s?.bonus > 0 && ` You were ${nth(s.place)} to guess, for a ${s.bonus}-point speed bonus.`),
       r.answer.caption && h("h2", {}, r.answer.caption),
       board(standings(players, results), players, { me: uid, result: r }),
       h("p", { className: "small" }, "The host will continue."))));
@@ -186,7 +186,7 @@ function final() {
   const rows = standings(players, results);
   const mine = rows.find((r) => r.uid === uid);
   show(h("main", { className: "sheet final" }, h("h1", {}, finale(rows)),
-    mine && h("p", {}, `You scored ${pts(mine.total)} out of ${pts(mine.rounds.length * 5000)}.`),
+    mine && h("p", {}, `You scored ${pts(mine.total)} points in ${mine.rounds.length} ${mine.rounds.length === 1 ? "round" : "rounds"}.`),
     board(rows, players, { me: uid }),
     h("p", { className: "small" }, "Stay on this page if you're playing again.")));
 }

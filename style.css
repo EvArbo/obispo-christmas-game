@@ -57,6 +57,7 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .board .rank { width: 1.5rem; text-align: right; color: var(--soft); }
 .board .who { flex: 1; min-width: 0; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .board small { display: block; font-weight: 400; color: var(--soft); }
+.board .quick { color: var(--berry-deep); }
 .board .total, .hud b { font-variant-numeric: tabular-nums; }
 
 /* Photo library */
@@ -70,11 +71,21 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .postcard span { overflow-wrap: anywhere; }
 .postcard em, .postcard.todo span:only-of-type:last-child { color: var(--berry); font-style: normal; }
 .postcard i { position: absolute; top: 14px; right: 14px; padding: .1rem .5rem; border-radius: 6px; background: var(--pine); color: #fff; font-style: normal; font-size: .75rem; }
+.postcard .count { right: auto; left: 14px; background: var(--gold); color: var(--ink); }
+.postcard.picked { outline: 4px solid var(--berry); outline-offset: 1px; }
 .editor { width: min(100vw - 1.5rem, 66rem); max-height: calc(100dvh - 1.5rem); padding: 0; border: 0; border-radius: 16px; background: var(--snow); color: var(--ink); }
 .editor[open] { display: grid; grid-template-columns: 1fr 1.1fr; }
 .editor::backdrop { background: #0d2c22cc; }
-.editor-photo { background: var(--pine-deep); display: grid; place-items: center; min-height: 0; }
-.editor-photo img { max-width: 100%; max-height: calc(100dvh - 1.5rem); object-fit: contain; }
+.editor-photo { background: var(--pine-deep); display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; align-items: center; min-width: 0; min-height: 0; }
+.editor-photo > img { max-width: 100%; max-height: calc(100dvh - 14rem); object-fit: contain; }
+.tray { width: 100%; padding: .9rem; display: grid; gap: .5rem; color: #fff; }
+.tray .link, .tray .small { color: #fff; }
+.tray .small { margin: 0; }
+.tray .small:empty { display: none; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.thumbs button { padding: 0; min-height: 0; width: 60px; height: 60px; border-radius: 8px; overflow: hidden; background: none; }
+.thumbs button[aria-pressed=true] { outline: 3px solid var(--gold); }
+.thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .editor-form { padding: 1.3rem; }
 .editor-form form { flex-wrap: nowrap; margin-bottom: .7rem; }
 .editor .map { height: 300px; border-radius: 10px; margin-bottom: 1rem; }
@@ -90,6 +101,11 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 /* Round and reveal */
 .stage { position: relative; display: grid; height: 100dvh; overflow: hidden; background: var(--pine-deep); }
 .photo { min-width: 0; min-height: 0; background: var(--pine-deep) !important; color: #fff; }
+.photo { position: relative; }
+.shot { position: absolute; inset: 0; background: var(--pine-deep); }
+.flip { position: absolute; z-index: 1000; left: 12px; bottom: 12px; display: flex; align-items: center; border-radius: 10px; background: var(--snow); color: var(--pine); font-weight: 800; white-space: nowrap; box-shadow: 0 2px 6px #0006; }
+.flip button { width: 48px; min-height: 46px; padding: 0 0 5px; font-size: 1.9rem; line-height: 1; background: none; color: var(--berry); }
+.flip button:hover { background: var(--frost); }
 .photo > p { padding: 5rem 1rem; text-align: center; }
 .leaflet-container { font-family: var(--body); }
 .map { cursor: crosshair; background: #d4dadc; }
@@ -124,7 +140,7 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 
 @media (max-width: 760px) {
   .lobby, .editor[open] { grid-template-columns: minmax(0, 1fr); }
-  .editor-photo img { max-height: 32vh; }
+  .editor-photo > img { max-height: 32vh; }
   .stage.play { grid-template-rows: 44% 56%; }
   .dock, .dock.open { position: static; width: auto; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; gap: 0; background: var(--snow); }
   .dock .map, .dock.open .map { height: auto; border: 0; border-radius: 0; }

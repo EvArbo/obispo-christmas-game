@@ -1,14 +1,16 @@
 import { $, h, fb, at, byJoin, now, connect, configured, emu, setupNotice, clock, bauble, colorOf, starIcon,
-  worldMap, photoViewer, drawReveal, board, finale } from "./common.js";
-import { score, distanceKm, standings } from "./scoring.js";
-import { allPhotos, savePhoto, removePhoto, importPhoto, parseCoords, searchPlace } from "./library.js";
+  worldMap, gallery, dist, drawReveal, board, finale } from "./common.js";
+import { score, speedBonus, distanceKm, standings } from "./scoring.js";
+import { allPhotos, savePhoto, removePhoto, readPhoto, newPhoto, shots, parseCoords, searchPlace } from "./library.js";
 
 const app = $("#app");
 const READY_MS = 4000;  // "get ready" pause while phones load the photo
 const GRACE_MS = 1800;  // wait for pins still in flight when the clock runs out
+const MAX_SHOTS = 8;    // photos per location, so phones can load them quickly
 
 let uid, photos = [], session = null, state = null, players = {}, results = {}, guesses = {};
 let subs = [], unwatchGuesses = null, busy = false, view = "";
+let picked = null; // photos chosen so far while grouping
 let opts = { rounds: 5, limit: 60 };
 
 const show = (...kids) => app.replaceChildren(...kids);
@@ -26,6 +28,7 @@ const guard = (fn) => async (...a) => {
 /* ---------- Photo library ---------- */
 function library(note = "") {
   view = "library";
+  picked = null;
   const missing = photos.length - located().length;
   const input = h("input", { type: "file", accept: "image/*,.heic,.heif", multiple: true, className: "hidden",
     onchange: () => addFiles([...input.files]) });
@@ -36,13 +39,15 @@ function library(note = "") {
       ? photos.map(card)
       : h("div", { className: "empty" }, h("h2", {}, "Add your photos"),
           h("p", {}, "Drop them here or choose files. If a photo has its location saved, it's filled in for you.")));
+  const total = photos.reduce((n, p) => n + shots(p).length, 0);
   show(h("main", { className: "sheet wide" },
     h("header", { className: "bar" },
       h("div", {}, h("h1", {}, "Your photos"),
-        h("p", { role: "status" }, note || (photos.length
-          ? `${photos.length} ${photos.length === 1 ? "photo" : "photos"}` + (missing ? `, ${missing} still ${missing === 1 ? "needs" : "need"} a location` : ", all with locations")
+        h("p", { id: "status", role: "status" }, note || (photos.length
+          ? `${total} ${total === 1 ? "photo" : "photos"}` + (total > photos.length ? ` in ${photos.length} ${photos.length === 1 ? "round" : "rounds"}` : "") + (missing ? `, ${missing} still ${missing === 1 ? "needs" : "need"} a location` : ", all with locations")
           : "They stay in this browser until you play them."))),
-      h("div", { className: "row" }, input,
+      h("div", { id: "tools", className: "row" }, input,
+        photos.length > 1 && h("button", { className: "quiet", onclick: startGrouping }, "Group photos"),
         h("button", { className: "quiet", onclick: () => input.click() }, "Add photos"),
         h("button", { disabled: !located().length, onclick: guard(openRoom) }, session ? "Back to the game" : "Open the game"))),
     drop,
@@ -52,18 +57,50 @@ function library(note = "") {
 }
 
 function card(p) {
-  return h("button", { className: "postcard" + (p.lat == null ? " todo" : ""), onclick: () => edit(p) },
+  return h("button", { className: "postcard" + (p.lat == null ? " todo" : ""), onclick: (e) => (picked ? pick(p, e.currentTarget) : edit(p)) },
     h("img", { src: p.data, alt: p.caption || "Photo", loading: "lazy" }),
     h("span", {}, p.caption || (p.lat == null ? "Set location" : `${p.lat.toFixed(3)}, ${p.lng.toFixed(3)}`)),
     p.lat == null && p.caption && h("em", {}, "Set location"),
+    shots(p).length > 1 && h("i", { className: "count" }, `${shots(p).length} photos`),
     p.played && h("i", {}, "Played"));
+}
+
+// Grouping: click the photos that belong together and they become one round.
+function startGrouping() {
+  picked = new Set();
+  $("#status").textContent = "Click the photos taken at the same place. The first one you click is shown first.";
+  $("#tools").replaceChildren(
+    h("button", { className: "quiet", onclick: () => library() }, "Cancel"),
+    h("button", { id: "group", disabled: true, onclick: guard(groupPicked) }, "Group"));
+}
+function pick(p, el) {
+  picked.has(p) ? picked.delete(p) : picked.add(p);
+  el.classList.toggle("picked", picked.has(p));
+  el.setAttribute("aria-pressed", picked.has(p));
+  const n = [...picked].reduce((sum, x) => sum + shots(x).length, 0);
+  $("#group").disabled = picked.size < 2 || n > MAX_SHOTS;
+  $("#group").textContent = n > MAX_SHOTS ? `${MAX_SHOTS} photos at most` : picked.size > 1 ? `Group ${n} photos` : "Group";
+}
+async function groupPicked() {
+  const [main, ...rest] = picked;
+  const all = [main, ...rest];
+  const spots = all.filter((p) => p.lat != null);
+  const far = Math.max(0, ...spots.map((p) => distanceKm(spots[0], p)));
+  if (far > 1 && !confirm(`These photos were taken up to ${dist(far)} apart. The round will use one location, from the first photo you clicked that has one. Group them?`)) return;
+  const { lat = null, lng = null } = spots[0] || {};
+  const grouped = { ...main, lat, lng, more: all.flatMap(shots).slice(1),
+    caption: all.find((p) => p.caption)?.caption || "", played: all.some((p) => p.played) };
+  await savePhoto(grouped);
+  for (const p of rest) await removePhoto(p.id);
+  photos = photos.filter((p) => !rest.includes(p)).map((p) => (p === main ? grouped : p));
+  library(`Grouped ${shots(grouped).length} photos into one round`);
 }
 
 async function addFiles(files) {
   const bad = [];
   for (const [i, f] of files.entries()) {
     library(`Adding photo ${i + 1} of ${files.length}…`);
-    try { photos.push(await importPhoto(f)); } catch (e) { console.error(f.name, e); bad.push(f.name); }
+    try { const p = await readPhoto(f); await savePhoto(p); photos.push(p); } catch (e) { console.error(f.name, e); bad.push(f.name); }
   }
   library(bad.length ? `Couldn't open: ${bad.join(", ")}` : "");
 }
@@ -71,18 +108,61 @@ async function addFiles(files) {
 function edit(p) {
   let spot = p.lat == null ? null : { lat: p.lat, lng: p.lng };
   let marker, map;
+  // Changes to the set of photos wait for Save.
+  let pics = shots(p), cur = 0;
+  const split = [];
+  const big = h("img", { alt: "" });
+  const tray = h("div", { className: "tray" });
+  const note = h("p", { className: "small", role: "status" });
+  const files = h("input", { type: "file", accept: "image/*,.heic,.heif", multiple: true, className: "hidden", onchange: async () => {
+    const bad = [];
+    more.disabled = save.disabled = true;
+    note.textContent = "Adding…";
+    for (const f of [...files.files].slice(0, MAX_SHOTS - pics.length)) {
+      try {
+        const x = await readPhoto(f);
+        cur = pics.push(x.data) - 1;
+        if (!spot && x.lat != null) put({ lat: x.lat, lng: x.lng }, 14);
+      } catch (e) { console.error(f.name, e); bad.push(f.name); }
+    }
+    files.value = "";
+    drawPics(bad.length ? `Couldn't open: ${bad.join(", ")}` : "");
+  } });
+  const more = h("button", { type: "button", className: "quiet", onclick: () => files.click() }, "Add photos of this place");
+  const drop = () => { const [x] = pics.splice(cur, 1); cur = Math.min(cur, pics.length - 1); return x; };
+  const drawPics = (text = "") => {
+    big.src = pics[cur];
+    save.disabled = false;
+    more.disabled = pics.length >= MAX_SHOTS;
+    note.textContent = text || (pics.length >= MAX_SHOTS ? `${MAX_SHOTS} photos is the most for one round.` : "");
+    tray.replaceChildren(
+      ...(pics.length > 1 ? [
+        h("div", { className: "thumbs" }, pics.map((src, i) => h("button", { type: "button", "aria-label": `Photo ${i + 1}`, "aria-pressed": String(i === cur),
+          onclick: () => { cur = i; drawPics(); } }, h("img", { src, alt: "" })))),
+        h("div", { className: "row" },
+          cur > 0 && h("button", { type: "button", className: "link", onclick: () => { pics.unshift(drop()); cur = 0; drawPics(); } }, "Show first"),
+          h("button", { type: "button", className: "link", onclick: () => { split.push(drop()); drawPics("It gets its own round when you save."); } }, "Make its own round"),
+          h("button", { type: "button", className: "link", onclick: () => { drop(); drawPics(); } }, "Delete")),
+      ] : []),
+      h("div", { className: "row" }, more, files), note);
+  };
   const mapEl = h("div", { className: "map" });
   const list = h("ul", { className: "hits" });
   const q = h("input", { type: "text", placeholder: "Eiffel Tower, or 48.858, 2.294", "aria-label": "Place, coordinates or Google Maps link" });
   const cap = h("input", { type: "text", value: p.caption, maxLength: 120, placeholder: "Grandma's 70th, Lisbon" });
-  const save = h("button", { type: "button", disabled: !spot, onclick: async () => {
-    Object.assign(p, spot, { caption: cap.value.trim() });
-    try { await savePhoto(p); } catch (e) { return fail(e); }
+  const save = h("button", { type: "button", onclick: async () => {
+    const own = split.map((data) => newPhoto(data, { ...spot, played: p.played }));
+    try {
+      for (const x of own) await savePhoto(x);
+      const kept = { ...p, ...spot, data: pics[0], more: pics.slice(1), caption: cap.value.trim() };
+      await savePhoto(kept);
+      Object.assign(p, kept);
+      photos.push(...own);
+    } catch (e) { return fail(e); }
     dlg.close();
   } }, "Save");
   const put = (s, zoom) => {
     spot = s;
-    save.disabled = false;
     marker ? marker.setLatLng(s) : (marker = L.marker(s, { icon: starIcon() }).addTo(map));
     if (zoom) map.setView(s, zoom);
   };
@@ -101,7 +181,7 @@ function edit(p) {
     } catch { list.replaceChildren(h("li", {}, "Search isn't responding. Click the map instead.")); }
   };
   const dlg = h("dialog", { className: "editor", onclose: () => { dlg.remove(); library(); } },
-    h("div", { className: "editor-photo" }, h("img", { src: p.data, alt: "" })),
+    h("div", { className: "editor-photo" }, big, tray),
     h("div", { className: "editor-form" },
       h("h2", {}, "Where was this?"),
       h("form", { className: "row", onsubmit: find }, q, h("button", { className: "quiet" }, "Find")),
@@ -109,13 +189,14 @@ function edit(p) {
       h("label", {}, "Caption, shown after the round (optional)", cap),
       h("div", { className: "row" },
         h("button", { type: "button", className: "link", onclick: async () => {
-          if (!confirm("Remove this photo from the game?")) return;
+          if (!confirm(pics.length > 1 ? `Remove all ${pics.length} photos of this place from the game?` : "Remove this photo from the game?")) return;
           await removePhoto(p.id);
           photos = photos.filter((x) => x !== p);
           dlg.close();
-        } }, "Remove photo"),
+        } }, shots(p).length > 1 ? "Remove this round" : "Remove photo"),
         h("span", { className: "gap" }),
         h("button", { type: "button", className: "quiet", onclick: () => dlg.close() }, "Cancel"), save)));
+  drawPics();
   document.body.append(dlg);
   dlg.showModal();
   map = worldMap(mapEl);
@@ -132,7 +213,7 @@ function restore() {
   const input = h("input", { type: "file", accept: ".json", onchange: async () => {
     try {
       const list = JSON.parse(await input.files[0].text());
-      if (!Array.isArray(list) || !list.every((p) => p.id && String(p.data).startsWith("data:image/jpeg;base64,"))) throw 0;
+      if (!Array.isArray(list) || !list.every((p) => p.id && shots(p).every((d) => String(d).startsWith("data:image/jpeg;base64,")))) throw 0;
       for (const p of list) await savePhoto(p);
       photos = await allPhotos();
       library(`Restored ${list.length} photos`);
@@ -205,18 +286,43 @@ const startGame = guard(async () => {
   await startRound(1);
 });
 
-async function startRound(round) {
+// Photos go out while everyone looks at the previous result, so the next round starts for all at once.
+let sent = {};
+function sendPhotos(round) {
   const p = photos.find((x) => x.id === session.order[round - 1]);
   if (!p) throw new Error("A photo for this round was removed.");
+  const key = `g${session.game}r${round}`, id = session.code + key;
+  if (sent.id !== id) {
+    const mine = (sent = { id });
+    mine.done = fb.set(at(`${session.code}/photo`), { key, photos: shots(p) });
+    mine.done.catch((e) => { console.error(e); if (sent === mine) sent = {}; });
+  }
+  return sent.done;
+}
+
+async function startRound(round) {
+  const p = photos.find((x) => x.id === session.order[round - 1]);
+  await sendPhotos(round);
   const key = `g${session.game}r${round}`;
-  await fb.set(at(`${session.code}/photo`), { key, data: p.data });
-  const startsAt = now() + READY_MS;
+  // Only the first round's photos still have to load now.
+  const startsAt = now() + READY_MS + (round === 1 ? (shots(p).length - 1) * 1000 : 0);
   await fb.set(at(`${session.code}/state`), {
     phase: "round", key, round, total: session.order.length, startsAt,
     endsAt: session.limit ? startsAt + session.limit * 1000 : 0,
   });
   p.played = true;
   await savePhoto(p);
+}
+
+// Who pressed "Guess" first, second and so on, as their guesses reach this page. Saved so a reload keeps the order.
+function notePlaces(key, list) {
+  if (session.places?.key !== key) session.places = { key, by: {} };
+  const { by } = session.places;
+  const fresh = Object.keys(list).filter((id) => list[id].final && !by[id]);
+  if (!fresh.length) return;
+  const place = Object.keys(by).length + 1;
+  for (const id of fresh) by[id] = place;
+  saveSession();
 }
 
 const finishRound = guard(async () => {
@@ -226,16 +332,19 @@ const finishRound = guard(async () => {
   const got = (await fb.get(at(`${session.code}/guesses/${key}`))).val() || {};
   const answer = { lat: p.lat, lng: p.lng, caption: p.caption || "" };
   const scores = {};
+  notePlaces(key, got);
   for (const id of Object.keys(players)) {
     const g = got[id];
     if (!g) { scores[id] = { pts: 0 }; continue; }
     const km = distanceKm(g, answer);
-    scores[id] = { lat: g.lat, lng: g.lng, km, pts: score(km) };
+    const place = session.places.by[id] || 0; // 0: placed a pin but never pressed "Guess"
+    scores[id] = { lat: g.lat, lng: g.lng, km, pts: score(km), place, bonus: speedBonus(place, score(km)) };
   }
   await fb.update(at(session.code), {
     [`results/${key}`]: { round, answer, scores },
     state: { phase: "reveal", key, round, total },
   });
+  if (round < total) sendPhotos(round + 1).catch(() => {}); // "Next round" tries again
 });
 
 const next = guard(async () => {
@@ -300,7 +409,7 @@ function lobby() {
       h("div", { className: "row" },
         pick("Rounds", "rounds", Array.from({ length: max }, (_, i) => [i + 1, String(i + 1)])),
         pick("Time per round", "limit", [[30, "30 seconds"], [60, "1 minute"], [90, "1½ minutes"], [120, "2 minutes"], [180, "3 minutes"], [300, "5 minutes"], [0, "No limit"]])),
-      h("p", { className: "small" }, `${fresh} of ${max} photos not played yet. Those come up first.`),
+      h("p", { className: "small" }, `${fresh} of ${max} rounds not played yet. Those come up first.`),
       h("div", { className: "row" },
         h("button", { id: "start", className: "big", onclick: startGame }, "Start the game"),
         h("button", { className: "quiet", onclick: () => { leaveSubs(); library(); } }, "Edit photos")),
@@ -324,11 +433,12 @@ function roundView() {
     h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" })),
     h("aside", { className: "side" }, h("h2", { id: "count" }), h("ul", { id: "people", className: "people" }),
       h("button", { className: "quiet", onclick: finishRound }, "End round now"))));
-  if (p) photoViewer(photo, p.data, "Photo to locate");
+  if (p) gallery(photo, shots(p), "Photo to locate");
   fillRound();
   unwatchGuesses?.();
   unwatchGuesses = fb.onValue(at(`${session.code}/guesses/${state.key}`), (s) => {
     guesses = s.val() || {};
+    notePlaces(state.key, guesses);
     fillRound();
     checkAllIn();
   });
@@ -362,7 +472,7 @@ function reveal() {
     const img = new Image();
     img.onload = () => {
       views.classList.toggle("tall", img.naturalHeight > img.naturalWidth);
-      photoViewer(photo, p.data, "The photo from this round");
+      gallery(photo, shots(p), "The photo from this round");
       drawReveal(worldMap(mapEl), r, players);
     };
     img.src = p.data;
