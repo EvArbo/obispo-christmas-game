@@ -82,9 +82,38 @@ export const starIcon = () =>
   });
 
 /* ---------- Maps ---------- */
+const PINCH = 1 / 40;   // zoom levels per unit of trackpad pinch
+const SCROLL = 1 / 100; // zoom levels per pixel of two-finger scroll or mouse wheel
+
+// Laptop zooming that follows the fingers, like pinching on a phone. Leaflet's own wheel zoom
+// moves in slow steps. This drives the map the way its touch zoom does (_moveStart, _move, _moveEnd).
+function smoothWheel(map, strength = 1) {
+  map.scrollWheelZoom.disable();
+  let settle = null, cursor, spot;
+  map.getContainer().addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (map._animatingZoom || !map._loaded) return;
+    const px = e.deltaY * (e.deltaMode === 1 ? 20 : e.deltaMode === 2 ? 400 : 1);
+    // Browsers report a trackpad pinch as a wheel event with ctrlKey set.
+    const step = Math.max(-1, Math.min(1, -px * (e.ctrlKey ? PINCH : SCROLL))) * strength;
+    const zoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + step));
+    if (zoom !== map.getZoom()) {
+      const p = map.mouseEventToContainerPoint(e);
+      if (!settle) { map._stop(); map._moveStart(true, false); }
+      // Keep the spot under the cursor in place. Looked up once per gesture, or rounding makes it drift.
+      if (!settle || p.distanceTo(cursor) > 2) { cursor = p; spot = map.containerPointToLatLng(p); }
+      const center = map.unproject(map.project(spot, zoom).subtract(cursor.subtract(map.getSize().divideBy(2))), zoom);
+      map._move(center, zoom, { pinch: true, round: false });
+    } else if (!settle) return;
+    clearTimeout(settle);
+    settle = setTimeout(() => { settle = null; map._moveEnd(true); }, 120);
+  }, { passive: false });
+}
+
 export function worldMap(el) {
   const map = L.map(el, { worldCopyJump: true, minZoom: 1, zoomSnap: 0.5, attributionControl: true }).setView([25, 5], 1);
   map.attributionControl.setPrefix(false);
+  smoothWheel(map);
   // A tap that slips a little is still a tap. Leaflet's default of 3px turns most of them into drags.
   map.dragging._draggable.options.clickTolerance = matchMedia("(pointer: coarse)").matches ? 14 : 7;
   const osm = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
@@ -106,8 +135,9 @@ export function worldMap(el) {
 export function photoViewer(el, src, alt) {
   const map = L.map(el, {
     crs: L.CRS.Simple, attributionControl: false, zoomControl: false, zoomSnap: 0, zoomDelta: 0.75,
-    wheelPxPerZoomLevel: 120, minZoom: -8, maxZoom: 3, maxBoundsViscosity: 1,
+    minZoom: -8, maxZoom: 3, maxBoundsViscosity: 1,
   });
+  smoothWheel(map, 0.6);
   const img = new Image();
   img.onload = () => {
     const bounds = [[0, 0], [img.naturalHeight, img.naturalWidth]];
