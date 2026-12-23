@@ -94,6 +94,7 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .leaflet-container { font-family: var(--body); }
 .map { cursor: crosshair; background: #d4dadc; }
 .map .leaflet-grab { cursor: crosshair; }
+.stage .leaflet-touch .leaflet-bar a { width: 42px; height: 42px; line-height: 42px; font-size: 24px; }
 .hud { position: absolute; z-index: 1000; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: .9rem; align-items: baseline; padding: .35rem 1.1rem; border-radius: 10px; background: var(--pine-deep); color: #fff; white-space: nowrap; }
 .hud b { font-size: 1.35rem; color: var(--gold); }
 .hud .urgent { color: #fff; background: var(--berry); padding: 0 .5rem; border-radius: 6px; }
@@ -107,7 +108,13 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .host .stage:not(.reveal) .hud { left: calc((100% - 23rem) / 2); }
 .host .stage:not(.reveal) .people { display: grid; grid-template-columns: 1fr 1fr; }
 .host .stage:not(.reveal) .people li:not(.in) { opacity: .5; }
-.thumb { width: 100%; max-height: 220px; object-fit: contain; background: var(--frost); border-radius: 8px; margin-bottom: .9rem; }
+/* Host results: photo and map share the space, or the photo takes all of it */
+.views { position: relative; display: grid; min-width: 0; min-height: 0; grid-template-rows: 58fr 42fr; gap: 4px; }
+.views.tall { grid-template-rows: minmax(0, 1fr); grid-template-columns: 1fr 1fr; }
+.frame { position: relative; display: grid; min-width: 0; min-height: 0; }
+.views > .map { min-width: 0; min-height: 0; }
+.views.full .frame { position: absolute; inset: 0; z-index: 1100; }
+.size { position: absolute; z-index: 1000; right: 12px; bottom: 12px; box-shadow: 0 2px 6px #0006; }
 .score { font-size: 1.1rem; margin: 0; }
 .score b { font: 400 3rem/1 var(--display); color: var(--berry); }
 .meter { height: 10px; margin: .6rem 0 .8rem; border-radius: 5px; background: var(--frost); overflow: hidden; }
@@ -125,6 +132,7 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
   .hud { top: 8px; font-size: .92rem; }
   .reveal, .host .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: 45% 55%; }
   .host .stage:not(.reveal) .hud { left: 50%; }
+  .host .stage.reveal { grid-template-rows: 62% 38%; }
 }
 
 /* A string of lights above the join, lobby and results screens */

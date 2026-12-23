@@ -347,13 +347,26 @@ function reveal() {
   const mapEl = h("div", { className: "map" });
   const p = photos.find((x) => x.id === session.order[state.round - 1]);
   const last = state.round === state.total;
-  show(h("main", { className: "stage reveal" }, mapEl,
+  const photo = h("div", { className: "photo" });
+  const size = h("button", { className: "quiet size", onclick: () => {
+    size.textContent = views.classList.toggle("full") ? "Show the map" : "Enlarge photo";
+  } }, "Enlarge photo");
+  const views = h("div", { className: "views" }, p && h("div", { className: "frame" }, photo, size), mapEl);
+  show(h("main", { className: "stage reveal" }, views,
     h("aside", { className: "side" },
-      p && h("img", { className: "thumb", src: p.data, alt: "" }),
       h("h2", {}, r.answer.caption || `Round ${state.round} of ${state.total}`),
       board(standings(players, results), players, { result: r }),
       h("button", { className: "big", onclick: next }, last ? "Show the winner" : "Next round"))));
-  drawReveal(worldMap(mapEl), r, players);
+  if (p) {
+    // Wide photos sit above the map, tall ones beside it.
+    const img = new Image();
+    img.onload = () => {
+      views.classList.toggle("tall", img.naturalHeight > img.naturalWidth);
+      photoViewer(photo, p.data, "The photo from this round");
+      drawReveal(worldMap(mapEl), r, players);
+    };
+    img.src = p.data;
+  } else drawReveal(worldMap(mapEl), r, players);
 }
 
 function final() {
