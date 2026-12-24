@@ -33,6 +33,7 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 
 1. Press **Open the game**. Players scan the QR code or open the link.
 2. Pick the number of rounds and time limit, then **Start the game**.
+   Rounds you haven't played yet come up first. **Reset played rounds** in the lobby makes them all count as new again.
 3. Keep the host page open throughout. If it closes by accident, reopen it and the game carries on.
 
 - Closer guesses score more, up to 5,000 points a round. How fast points drop with distance is up to you (see Settings). Highest total wins.

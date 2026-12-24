@@ -598,6 +598,15 @@ function refresh() {
   if (view === "round") { fillRound(); checkAllIn(); }
 }
 
+// Forget which rounds were played, so all of them can come up again
+const resetPlayed = guard(async () => {
+  if (!confirm("Mark every round as not played yet? They'll all have the same chance of coming up again. Your photos stay as they are.")) return;
+  const done = photos.filter((p) => p.played);
+  await Promise.all(done.map((p) => savePhoto({ ...p, played: false })));
+  for (const p of done) p.played = false;
+  if (view === "lobby") lobby();
+});
+
 function lobby() {
   view = "lobby";
   const qr = qrcode(0, "M");
@@ -625,7 +634,9 @@ function lobby() {
       h("button", { id: "choose", className: "quiet", onclick: teamEditor }, "Choose the teams"),
       h("p", { className: "mods-title" }, "For the first round"), modSwitches(),
       h("p", { className: "small" }, h("span", { id: "rules" }, rulesText()), " ", h("button", { className: "link", onclick: settings }, "Change settings")),
-      h("p", { className: "small" }, `${fresh} of ${max} rounds not played yet. Those come up first.`),
+      h("p", { className: "small" },
+        fresh ? `${fresh} of ${max} rounds not played yet. Those come up first.` : `All ${max} rounds have been played, so they come up in any order.`,
+        fresh < max && [" ", h("button", { className: "link", onclick: resetPlayed }, "Reset played rounds")]),
       h("div", { className: "row" },
         h("button", { id: "start", className: "big", onclick: startGame }, "Start the game"),
         h("button", { className: "quiet", onclick: () => { leaveSubs(); library(); } }, "Edit photos")),
