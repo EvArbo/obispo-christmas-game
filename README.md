@@ -35,8 +35,8 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 2. Pick the number of rounds and time limit, then **Start the game**.
 3. Keep the host page open throughout. If it closes by accident, reopen it and the game carries on.
 
-- Closer guesses score more, up to 5,000 points a round. Highest total wins.
-- The first ten players to press **Guess** get a speed bonus: up to 250 points for the first, 225 for the second, down to 25 for the tenth. It shrinks along with the round score, so a wild guess earns almost nothing for being quick. At 250, being first is worth about 45 miles: anyone closer by more than that still scores higher.
+- Closer guesses score more, up to 5,000 points a round. How fast points drop with distance is up to you (see Settings). Highest total wins.
+- The first ten players to press **Guess** get a speed bonus: up to 250 points for the first, 225 for the second, down to 25 for the tenth. It shrinks along with the round score, so a wild guess earns almost nothing for being quick. With the starting settings, being first is worth about 45 miles: anyone closer by more than that still scores higher.
 - In a team game, once everyone on one team has pressed **Guess**, the clock drops to 30 seconds for the others. It never adds time.
 - With **teams** (2 to 4, chosen in the lobby), everyone still guesses and only the team's best score of the round counts. Press **Choose the teams** to move people or shuffle.
 - A round ends when everyone has guessed, time runs out, or the host presses **End round now**.
@@ -51,13 +51,14 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 Open **Settings** in the lobby, during a round or on the results screen. They're remembered in your browser.
 
 - **Time per round**: 30 seconds to 10 minutes, or no limit. With no limit, a round ends when everyone has guessed, a team's countdown runs out, or you press **End round now**.
+- **Distance for half points**: how strict the scoring is. A guess this far away gets 2,500 points, twice as far 1,250, and so on, so lower is stricter. Starts at 642 miles, like GeoGuessr's world map. If your photos are all from one region, try 50 to 200.
 - **Hot streak range**: how close a guess must be to keep a streak going. Starts at 50 miles.
 - **Speed bonus**: points for the first to guess, from 0 to 2,000. Starts at 250.
 - **Countdown**: seconds left once a whole team has guessed. Starts at 30; 0 turns it off.
 
 - **Music and sound effects volume**: change as you move the slider.
 
-During a round, a new round time or countdown applies right away (if that cuts the round short, everyone still gets 5 seconds). The hot streak range and speed bonus apply from the next round.
+During a round, a new round time or countdown applies right away (if that cuts the round short, everyone still gets 5 seconds). The distance for half points, hot streak range and speed bonus apply from the next round.
 
 ### Sound
 
@@ -78,5 +79,5 @@ The starting numbers are at the top of `scoring.js`.
 
 - A round's photos are sent to Firebase just before it starts (while the previous results are showing), and the location only when the round ends. Anyone with the room code could join and see the current photo.
 - Place searches on the host page go to OpenStreetMap. Maps come from Esri.
-- GeoGuessr doesn't publish its formula. This uses the community-derived one for world maps: `5000 × e^(−10 × km ÷ 14916.862)`.
+- GeoGuessr doesn't publish its formula. This uses the community-derived one for world maps: `5000 × e^(−10 × km ÷ 14916.862)`, which is the same as half points at 1,034 km.
 - To show kilometres, change `units` in `config.js`.

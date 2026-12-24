@@ -1,7 +1,7 @@
 import { $, h, fb, at, byJoin, now, connect, configured, emu, setupNotice, showClock, range, units, KM_PER_UNIT, bauble, colorOf, starIcon,
   worldMap, gallery, credits, dist, drawReveal, board, finale,
   TEAMS, setTeams, teamNames, teamDot, teamBoard, lobbyList, modChips } from "./common.js";
-import { scoreRound, distanceKm, standings, teamStandings, DEFAULTS, speedIsKey, speedWorthKm } from "./scoring.js";
+import { score, scoreRound, distanceKm, standings, teamStandings, DEFAULTS, speedIsKey, speedWorthKm } from "./scoring.js";
 import { sound, setSound, music, effect } from "./sound.js";
 import { allPhotos, savePhoto, removePhoto, readPhoto, newPhoto, shots, parseCoords, searchPlace } from "./library.js";
 
@@ -357,46 +357,54 @@ function teamEditor() {
   dlg.showModal();
 }
 
-// Streak range, speed bonus and team countdown. Kept in this browser for later games too.
-const rulesText = () => `Hot streak within ${range(rules.streakKm)}. Speed bonus up to ${rules.speed.toLocaleString("en-US")}. `
+// Distance scoring, streak range, speed bonus and team countdown. Kept in this browser for later games too.
+const rulesText = () => `Half points at ${range(Math.round(rules.halfKm / KM_PER_UNIT) * KM_PER_UNIT)} away. Hot streak within ${range(rules.streakKm)}. Speed bonus up to ${rules.speed.toLocaleString("en-US")}. `
   + (rules.rush ? `${rules.rush} seconds left once a team is all in.` : "No countdown when a team is all in.");
 function settings() {
   const playing = state.phase === "round";
   const num = (value, min, max, step = 1) => h("input", { type: "number", value, min, max, step, required: true, inputMode: "decimal" });
+  const halfShown = Math.round(rules.halfKm / KM_PER_UNIT);
+  const half = num(halfShown, 1, 5000);
+  const halfKm = () => (+half.value === halfShown ? rules.halfKm : half.value * KM_PER_UNIT); // unchanged: keep the exact value
   const miles = num(+(rules.streakKm / KM_PER_UNIT).toFixed(1), 0.1, 5000, "any");
   const speed = num(rules.speed, 0, 2000);
   const rush = num(rules.rush, 0, 600);
   const time = timePicker();
   const volume = (key, after) => h("input", { type: "range", min: 0, max: 100, value: Math.round(sound[key] * 100),
     oninput: (e) => setSound({ [key]: e.target.value / 100 }), onchange: after });
-  const worth = h("span", { className: "small" });
+  const worth = h("span", { className: "small" }), examples = h("span", { className: "small" });
   const explain = () => {
-    const n = Math.max(0, +speed.value || 0);
+    const n = Math.max(0, +speed.value || 0), km = half.value >= 1 ? halfKm() : 0;
+    examples.textContent = "Lower is stricter. " + (km ? [10, 50, 250, 1000].map((d) =>
+      `${d.toLocaleString("en-US")} ${units} off: ${score(d * KM_PER_UNIT, km).toLocaleString("en-US")}`.replaceAll(" ", "\u00a0")).join(" · ") : "");
+    const closer = speedWorthKm(n, km || rules.halfKm) / KM_PER_UNIT;
     worth.textContent = n
-      ? `The first gets up to ${n.toLocaleString("en-US")}, the tenth up to ${Math.round(n / 10).toLocaleString("en-US")}. Someone slower still beats the first if they're about ${range(Math.round(speedWorthKm(n) / KM_PER_UNIT) * KM_PER_UNIT)} closer.`
+      ? `The first gets up to ${n.toLocaleString("en-US")}, the tenth up to ${Math.round(n / 10).toLocaleString("en-US")}. Someone slower still beats the first if they're about ${range((closer < 10 ? closer : Math.round(closer)) * KM_PER_UNIT)} closer.`
       : "No points for being quick, except in \"Speed is key\" rounds.";
   };
   speed.addEventListener("input", explain);
+  half.addEventListener("input", explain);
   explain();
   const dlg = h("dialog", { className: "editor teams", onclose: () => dlg.remove() },
     h("form", { onsubmit: (e) => {
       e.preventDefault();
-      rules = { streakKm: miles.value * KM_PER_UNIT, speed: +speed.value, rush: +rush.value, limit: +time.value };
+      rules = { halfKm: halfKm(), streakKm: miles.value * KM_PER_UNIT, speed: +speed.value, rush: +rush.value, limit: +time.value };
       saveRules();
       if (view === "lobby") lobby();
       changeClock();
       dlg.close();
     } },
       h("h2", {}, "Game settings"),
-      playing && h("p", { className: "small" }, "The round time and countdown change right away. The hot streak and speed bonus change from the next round."),
+      playing && h("p", { className: "small" }, "The round time and countdown change right away. Everything about points changes from the next round."),
       h("div", { className: "fields" },
       h("label", {}, "Time per round", time,
         h("span", { className: "small" }, "With no limit, a round ends when everyone has guessed, a team's countdown runs out, or you end it.")),
       h("label", {}, "Countdown once a whole team has guessed (seconds)", rush,
         h("span", { className: "small" }, "For team games. It never adds time. Use 0 for no countdown.")),
+      h("label", {}, `Distance for half points (${units === "mi" ? "miles" : "km"})`, half, examples),
+      h("label", {}, "Speed bonus (points for the first to guess)", speed, worth),
       h("label", {}, `Hot streak range (${units === "mi" ? "miles" : "km"})`, miles,
         h("span", { className: "small" }, "A guess this close keeps a streak going.")),
-      h("label", {}, "Speed bonus (points for the first to guess)", speed, worth),
       h("label", {}, "Music volume", volume("music")),
       h("label", {}, "Sound effects volume", volume("effects", () => effect("guess")))),
       h("div", { className: "row" }, h("span", { className: "gap" }),
@@ -481,7 +489,7 @@ async function startRound(round) {
   // Only the first round's photos still have to load now.
   placeEveryone();
   const { double, speed: fast, streak } = session.next || {};
-  const mods = { double: !!double, key: !!fast, streak: !!streak, streakKm: rules.streakKm, speed: fast ? speedIsKey(rules.speed) : rules.speed };
+  const mods = { double: !!double, key: !!fast, streak: !!streak, halfKm: rules.halfKm, streakKm: rules.streakKm, speed: fast ? speedIsKey(rules.speed) : rules.speed };
   const startsAt = now() + READY_MS + (round === 1 ? (shots(p).length - 1) * 1000 : 0);
   await fb.set(at(`${session.code}/state`), {
     phase: "round", key, round, total: session.order.length, startsAt,

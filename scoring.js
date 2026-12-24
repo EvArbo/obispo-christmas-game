@@ -1,13 +1,14 @@
 // GeoGuessr's world-map curve, as worked out by its community:
 // 5000 points at the spot, falling off exponentially with distance.
+// halfKm is the distance that earns half the points; GeoGuessr's own is about 1,034 km (642 miles).
 const WORLD_MAP_KM = 14916.862;
 
-export const score = (km) => Math.round(5000 * Math.exp((-10 * km) / WORLD_MAP_KM));
+export const score = (km, halfKm = DEFAULTS.halfKm) => Math.round(5000 * Math.exp((-Math.LN2 * km) / halfKm));
 
-// What the host can change under "Settings": how close counts for a hot streak, the most points for being
+// What the host can change under "Settings": the distance for half points, how close counts for a hot streak, the most points for being
 // first to guess, the seconds the other teams get once a whole team has guessed (0 = no countdown), and the
 // seconds per round (0 = no limit).
-export const DEFAULTS = { streakKm: 50 * 1.609344, speed: 250, rush: 30, limit: 60 };
+export const DEFAULTS = { halfKm: (WORLD_MAP_KM / 10) * Math.LN2, streakKm: 50 * 1.609344, speed: 250, rush: 30, limit: 60 };
 
 // Extra for pressing "Guess" early: up to max for the first player, 10% of max less for each place after, none
 // from the eleventh. It shrinks along with the round score, so a wild guess earns next to nothing for being quick.
@@ -16,7 +17,7 @@ export const speedBonus = (place, pts, max = DEFAULTS.speed) =>
 // "Speed is key" makes it 1,000, or double the usual bonus if that's more.
 export const speedIsKey = (usual) => Math.max(1000, 2 * usual);
 // How much closer a slower player must be to beat the first one
-export const speedWorthKm = (max) => (WORLD_MAP_KM / 10) * Math.log(1 + max / 5000);
+export const speedWorthKm = (max, halfKm = DEFAULTS.halfKm) => halfKm * Math.log2(1 + max / 5000);
 
 // Hot streaks: each round in a row within range adds 10% to the next score, up to 50%.
 export const streakMult = (n) => 1 + Math.min(n || 0, 5) / 10;
@@ -32,12 +33,12 @@ export function streakOf(results, uid, team) {
 // Everyone gets their own score; a team gets the score of its best member.
 export function scoreRound({ answer, guesses, players, places, mods = {}, teams, results }) {
   const scores = {}, teamScores = [];
-  const { streakKm = DEFAULTS.streakKm, speed = DEFAULTS.speed } = mods;
+  const { halfKm = DEFAULTS.halfKm, streakKm = DEFAULTS.streakKm, speed = DEFAULTS.speed } = mods;
   const before = (uid) => (mods.streak ? streakOf(results, uid, teams?.of[uid]) : 0);
   for (const uid of Object.keys(players)) {
     const g = guesses[uid];
     if (!g) { scores[uid] = { pts: 0, total: 0, streak: 0 }; continue; }
-    const km = distanceKm(g, answer), pts = score(km), place = places[uid] || 0; // 0: never pressed "Guess"
+    const km = distanceKm(g, answer), pts = score(km, halfKm), place = places[uid] || 0; // 0: never pressed "Guess"
     const bonus = speedBonus(place, pts, speed);
     const mult = Math.round((mods.double ? 2 : 1) * streakMult(before(uid)) * 100) / 100;
     scores[uid] = { lat: g.lat, lng: g.lng, km, pts, place, bonus, mult, total: Math.round((pts + bonus) * mult),
