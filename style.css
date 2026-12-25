@@ -36,20 +36,36 @@ label input, label select { margin-top: .3rem; font-weight: 400; }
 .row label { flex: 1 1 9rem; }
 .join form { margin: 1.4rem 0; }
 .join form button { width: 100%; }
+.join form .quiet { margin-bottom: .7rem; }
 input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-transform: uppercase; }
 .note { color: var(--berry-deep); font-weight: 600; margin: 0 0 .8rem; }
 .note:empty { display: none; }
 
-/* Baubles are the player pins */
+/* Baubles stand for players in lists, pins on the map */
 .bauble { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-top: 8px; border-radius: 50%; background: var(--c); color: #fff; border: 2px solid #fff; font: 800 13px/1 var(--body); box-shadow: 0 2px 5px #0006; }
 .bauble::before { content: ""; position: absolute; top: -9px; width: 11px; height: 8px; border-radius: 3px 3px 0 0; background: var(--gold); }
+.pin { position: relative; display: block; width: 30px; height: 42px; filter: drop-shadow(0 1px 2px #0008); }
+.pin svg { display: block; width: 100%; height: 100%; fill: var(--c); stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }
+.pin b { position: absolute; inset: 0 0 auto; text-align: center; font: 800 12px/29px var(--body); color: #fff; }
 .star { width: 44px; height: 44px; fill: var(--gold); stroke: #6d4700; stroke-width: 1.1; stroke-linejoin: round; filter: drop-shadow(0 2px 3px #0007); }
 .dot { width: .8rem; height: .8rem; border-radius: 50%; }
 
 .people { list-style: none; margin: 0 0 1.2rem; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem .9rem; }
 .people li { display: flex; align-items: center; gap: .45rem; font-weight: 600; overflow-wrap: anywhere; }
-.people button { display: flex; align-items: center; gap: .45rem; padding: 0; min-height: 0; background: none; color: inherit; font-weight: 600; text-align: left; }
-.people button:hover { background: none; text-decoration: line-through; }
+.people li > span:not(.bauble, .dot) { min-width: 0; }
+.people .kick { flex: none; width: 28px; min-height: 28px; padding: 0; border-radius: 6px; font-size: 1.2rem; line-height: 1; background: none; color: var(--soft); }
+.people .kick:hover, .people .kick:focus-visible { background: var(--berry); color: #fff; }
+
+/* Room code beside the game on the host's screen */
+.joincard { display: flex; align-items: center; gap: .8rem; width: 100%; margin-bottom: .9rem; padding: .5rem; text-align: left; background: #fff; color: var(--ink); font-weight: 400; box-shadow: inset 0 0 0 1px #cddcd5; }
+.joincard:hover { background: var(--frost); }
+.joincard .qr { flex: none; width: 92px; border-radius: 4px; }
+.joincard span { min-width: 0; }
+.joincard small { display: block; line-height: 1.25; color: var(--soft); overflow-wrap: anywhere; }
+.joincard b { display: block; font: 400 1.9rem/1.15 var(--display); letter-spacing: .06em; color: var(--berry); }
+.bigcode { text-align: center; }
+.bigcode .qr { max-width: min(100%, 55dvh); }
+.bigcode .code { font: 400 3.4rem/1 var(--display); letter-spacing: .08em; margin: .6rem 0; color: var(--berry); }
 
 .board { list-style: none; margin: 0 0 1.2rem; padding: 0; }
 .board li { display: flex; align-items: center; gap: .65rem; padding: .35rem .5rem .5rem; border-bottom: 1px solid #cddcd5; }
@@ -102,7 +118,9 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .stage { position: relative; display: grid; height: 100dvh; overflow: hidden; background: var(--pine-deep); }
 .photo { min-width: 0; min-height: 0; background: var(--pine-deep) !important; color: #fff; }
 .photo { position: relative; }
-.shot { position: absolute; inset: 0; background: var(--pine-deep); }
+.shot { position: absolute; inset: 0; overflow: hidden; background: var(--pine-deep); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.shot:active { cursor: grabbing; }
+.shot img { display: block; max-width: none; transform-origin: 0 0; pointer-events: none; -webkit-touch-callout: none; }
 .flip { position: absolute; z-index: 1000; left: 12px; bottom: 12px; display: flex; align-items: center; border-radius: 10px; background: var(--snow); color: var(--pine); font-weight: 800; white-space: nowrap; box-shadow: 0 2px 6px #0006; }
 .flip button { width: 48px; min-height: 46px; padding: 0 0 5px; font-size: 1.9rem; line-height: 1; background: none; color: var(--berry); }
 .flip button:hover { background: var(--frost); }
@@ -112,10 +130,21 @@ input.code { font-weight: 800; font-size: 1.5rem; letter-spacing: .3em; text-tra
 .map .leaflet-grab { cursor: crosshair; }
 .stage .leaflet-touch .leaflet-bar a { width: 42px; height: 42px; line-height: 42px; font-size: 24px; }
 .hud { position: absolute; z-index: 1000; top: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .9rem; align-items: baseline; width: max-content; max-width: calc(100% - 16px); padding: .35rem 1.1rem; border-radius: 10px; background: var(--pine-deep); color: #fff; white-space: nowrap; }
+/* The photo can be moved from under the bar */
+.hud { pointer-events: none; }
+.hud .fold { pointer-events: auto; min-height: 34px; margin-right: -.6rem; padding: .1rem .6rem; font-size: .85rem; background: #ffffff26; }
+.hud .fold:hover { background: #ffffff40; }
+.hud.folded { padding: 0; background: none; }
+.hud.folded > :not(.fold) { display: none; }
+.hud.folded .fold { margin: 0; background: #0d2c22c0; }
 .hud b { font-size: 1.35rem; color: var(--gold); }
 .hud .urgent { color: #fff; background: var(--berry); padding: 0 .5rem; border-radius: 6px; }
 .dock { position: absolute; z-index: 900; right: 18px; bottom: 18px; width: 360px; display: grid; gap: 8px; }
 .dock .map { height: 230px; border-radius: 12px; border: 3px solid #fff; }
+/* Leaves room for the undo button beside the guess */
+.guess { display: flex; gap: 8px; }
+.guess button { flex: 1; }
+.guess .quiet { flex: none; }
 .dock.open { width: min(58vw, 860px); }
 .dock.open .map { height: min(62vh, 600px); }
 .host .stage, .reveal { grid-template-columns: minmax(0, 1fr) 23rem; }
@@ -166,6 +195,7 @@ h3 { display: flex; align-items: center; gap: .45rem; margin: 0 0 .5rem; font-si
 .swap .who { flex: 1 1 8rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .swap small { display: block; font-weight: 400; color: var(--soft); }
 .pick { display: flex; gap: .3rem; }
+.pick select { width: 11rem; border-width: 3px; }
 .pick button { padding: .3rem .7rem; min-height: 38px; font-size: .9rem; background: var(--frost); color: var(--pine); }
 .pick button[aria-pressed=true] { background: var(--c); color: #fff; }
 .host .stage:not(.reveal) .hud { left: calc((100% - 23rem) / 2); }
@@ -191,7 +221,7 @@ h3 { display: flex; align-items: center; gap: .45rem; margin: 0 0 .5rem; font-si
   .stage.play { grid-template-rows: 44% 56%; }
   .dock, .dock.open { position: static; width: auto; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; gap: 0; background: var(--snow); }
   .dock .map, .dock.open .map { height: auto; border: 0; border-radius: 0; }
-  .dock button { margin: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .guess { margin: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
   .hud { top: 8px; font-size: .92rem; }
   .reveal, .host .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: 45% 55%; }
   .host .stage:not(.reveal) .hud { left: 50%; }

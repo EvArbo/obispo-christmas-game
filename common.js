@@ -85,7 +85,8 @@ export function showClock(state) {
 const COLORS = ["#c8202f", "#1f6fb5", "#7a3fa0", "#d9620f", "#0b7d6f", "#c42a7d", "#5a6b16", "#3a45b0",
   "#8a4a22", "#1a7f37", "#a01848", "#2b6777", "#6d4bc9", "#a35a00", "#4a4f57"];
 // Teams for the round on screen: null or { n, of: { uid: team number } }. Pins take their team's colour.
-export const TEAMS = [["Reindeer", "#b81a2b"], ["Snowmen", "#1f6fb5"], ["Elves", "#1a7f37"], ["Penguins", "#7a3fa0"]];
+export const TEAMS = [["Reindeer", "#b81a2b"], ["Snowmen", "#1f6fb5"], ["Elves", "#1a7f37"], ["Penguins", "#7a3fa0"],
+  ["Polar Bears", "#b8500a"], ["Robins", "#0b7480"], ["Gingerbreads", "#7a4a24"], ["Candy Canes", "#c42a7d"]];
 let teams = null;
 export const setTeams = (t) => (teams = t?.n ? { n: t.n, of: t.of || {} } : null);
 export const teamNames = (t) => TEAMS.slice(0, t.n).map((x) => x[0]);
@@ -108,8 +109,15 @@ const initials = (name) => [...name.trim()].slice(0, 2).join("");
 export function bauble(name, color) {
   return h("span", { className: "bauble", style: `--c:${color}` }, initials(name));
 }
+// The tip of the pin is the exact spot.
+function pinShape(name, color) {
+  const el = h("span", { className: "pin", style: `--c:${color}` });
+  el.innerHTML = '<svg viewBox="0 0 30 42" aria-hidden="true"><path d="M15 40.5C13.5 33 2 25.5 2 14.8a13 13 0 0 1 26 0C28 25.5 16.5 33 15 40.5z"/></svg>';
+  el.append(h("b", {}, initials(name)));
+  return el;
+}
 export const pinIcon = (name, color) =>
-  L.divIcon({ className: "", html: bauble(name, color), iconSize: [32, 40], iconAnchor: [16, 40] });
+  L.divIcon({ className: "", iconSize: [30, 42], iconAnchor: [15, 41], html: pinShape(name, color) });
 export const starIcon = () =>
   L.divIcon({
     className: "", iconSize: [44, 44], iconAnchor: [22, 22],
@@ -120,18 +128,21 @@ export const starIcon = () =>
 const PINCH = 1 / 40;   // zoom levels per unit of trackpad pinch
 const SCROLL = 1 / 100; // zoom levels per pixel of two-finger scroll or mouse wheel
 
+function wheelStep(e) {
+  const px = e.deltaY * (e.deltaMode === 1 ? 20 : e.deltaMode === 2 ? 400 : 1);
+  // Browsers report a trackpad pinch as a wheel event with ctrlKey set.
+  return Math.max(-1, Math.min(1, -px * (e.ctrlKey ? PINCH : SCROLL)));
+}
+
 // Laptop zooming that follows the fingers, like pinching on a phone. Leaflet's own wheel zoom
 // moves in slow steps. This drives the map the way its touch zoom does (_moveStart, _move, _moveEnd).
-function smoothWheel(map, strength = 1) {
+function smoothWheel(map) {
   map.scrollWheelZoom.disable();
   let settle = null, cursor, spot;
   map.getContainer().addEventListener("wheel", (e) => {
     e.preventDefault();
     if (map._animatingZoom || !map._loaded) return;
-    const px = e.deltaY * (e.deltaMode === 1 ? 20 : e.deltaMode === 2 ? 400 : 1);
-    // Browsers report a trackpad pinch as a wheel event with ctrlKey set.
-    const step = Math.max(-1, Math.min(1, -px * (e.ctrlKey ? PINCH : SCROLL))) * strength;
-    const zoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + step));
+    const zoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + wheelStep(e)));
     if (zoom !== map.getZoom()) {
       const p = map.mouseEventToContainerPoint(e);
       if (!settle) { map._stop(); map._moveStart(true, false); }
@@ -166,30 +177,86 @@ export function worldMap(el) {
   return map;
 }
 
-// Pan and pinch-zoom for a photo.
+// Drag, scroll, pinch or double-tap to zoom a photo. The spot under the cursor or fingers stays put, also at the
+// edges: these can be pulled in from the side of the screen, so every corner can be looked at up close.
 export function photoViewer(el, src, alt) {
-  const map = L.map(el, {
-    crs: L.CRS.Simple, attributionControl: false, zoomControl: false, zoomSnap: 0, zoomDelta: 0.75,
-    minZoom: -8, maxZoom: 3, maxBoundsViscosity: 1,
-  });
-  smoothWheel(map, 0.6);
-  const img = new Image();
-  img.onload = () => {
-    const bounds = [[0, 0], [img.naturalHeight, img.naturalWidth]];
-    L.imageOverlay(src, bounds, { alt }).addTo(map);
-    const fit = () => {
-      if (!el.isConnected || !el.clientWidth) return;
-      map.invalidateSize({ animate: false });
-      map.setMinZoom(-8);
-      map.fitBounds(bounds, { animate: false });
-      map.setMinZoom(map.getZoom());
-      map.setMaxBounds(bounds);
-    };
-    fit();
-    new ResizeObserver(fit).observe(el);
+  const img = h("img", { alt, draggable: false });
+  let k = 1, x = 0, y = 0;                    // zoom (1 = whole photo) and position of the top left corner
+  let W = 0, H = 0, w = 0, t = 0, most = 8;   // size of the frame, size of the photo at zoom 1, highest zoom
+  const keepIn = (pos, frame, size) => {
+    const side = (frame - size) / 2 + Math.min(k - 1, 1) * frame * 0.25;
+    return Math.min(side, Math.max(frame - side - size * k, pos));
   };
+  const draw = () => {
+    x = keepIn(x, W, w);
+    y = keepIn(y, H, t);
+    img.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+  };
+  const zoomAt = (cx, cy, to) => {
+    const next = Math.max(1, Math.min(most, to));
+    x = cx - ((cx - x) * next) / k;
+    y = cy - ((cy - y) * next) / k;
+    k = next;
+    draw();
+  };
+  const fit = () => {
+    if (!el.clientWidth || !el.clientHeight || !img.naturalWidth) return;
+    // Keep looking at the same spot when the frame changes size
+    const mx = w ? (W / 2 - x) / (w * k) : 0.5, my = t ? (H / 2 - y) / (t * k) : 0.5;
+    W = el.clientWidth;
+    H = el.clientHeight;
+    const scale = Math.min(W / img.naturalWidth, H / img.naturalHeight);
+    w = img.naturalWidth * scale;
+    t = img.naturalHeight * scale;
+    most = Math.max(8, 4 / scale);
+    img.style.width = `${w}px`;
+    x = W / 2 - mx * w * k;
+    y = H / 2 - my * t * k;
+    draw();
+  };
+  img.onload = () => { fit(); new ResizeObserver(fit).observe(el); };
   img.src = src;
-  return map;
+  el.append(img);
+
+  const spot = (e) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  el.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const p = spot(e);
+    zoomAt(p.x, p.y, k * 2 ** (wheelStep(e) * 0.6));
+  }, { passive: false });
+
+  const down = new Map(); // fingers or mouse on the photo
+  let tap = null, last = null;
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    el.setPointerCapture(e.pointerId);
+    down.set(e.pointerId, spot(e));
+    tap = down.size === 1 ? { ...spot(e), at: e.timeStamp } : null;
+  });
+  el.addEventListener("pointermove", (e) => {
+    const was = down.get(e.pointerId);
+    if (!was) return;
+    const p = spot(e), other = [...down].find(([id]) => id !== e.pointerId)?.[1];
+    if (tap && Math.hypot(p.x - tap.x, p.y - tap.y) > 10) tap = null;
+    down.set(e.pointerId, p);
+    if (!other) { x += p.x - was.x; y += p.y - was.y; draw(); return; }
+    // Two fingers: follow the point halfway between them, zoom by how far apart they are
+    x += (p.x - was.x) / 2;
+    y += (p.y - was.y) / 2;
+    const gap = (q) => Math.max(20, Math.hypot(q.x - other.x, q.y - other.y));
+    zoomAt((p.x + other.x) / 2, (p.y + other.y) / 2, (k * gap(p)) / gap(was));
+  });
+  const up = (e) => {
+    down.delete(e.pointerId);
+    if (e.type === "pointerup" && tap && e.timeStamp - tap.at < 300) {
+      if (last && tap.at - last.at < 350 && Math.hypot(tap.x - last.x, tap.y - last.y) < 30) { zoomAt(tap.x, tap.y, k > 1.05 ? 1 : 3); last = null; }
+      else last = tap;
+    }
+    tap = null;
+  };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+  return { zoomed: () => k > 1.03 };
 }
 
 // One or more photos of the same place. Each keeps its own zoom while you switch between them.
@@ -202,7 +269,7 @@ export function gallery(el, list, alt) {
     if (!views[i]) {
       const shot = h("div", { className: "shot" });
       el.append(shot);
-      views[i] = { shot, map: photoViewer(shot, list[i], list.length > 1 ? `${alt}, ${i + 1} of ${list.length}` : alt) };
+      views[i] = { shot, photo: photoViewer(shot, list[i], list.length > 1 ? `${alt}, ${i + 1} of ${list.length}` : alt) };
     }
     views.forEach((v, n) => (v.shot.style.visibility = n === i ? "" : "hidden"));
     count.textContent = `Photo ${i + 1} of ${list.length}`;
@@ -216,8 +283,7 @@ export function gallery(el, list, alt) {
   // Swipe to switch, unless the photo is zoomed in and the finger is moving it around.
   let from = null;
   el.addEventListener("touchstart", (e) => {
-    const { map } = views[i];
-    from = e.touches.length === 1 && map._loaded && map.getZoom() < map.getMinZoom() + 0.05 ? e.touches[0] : null;
+    from = e.touches.length === 1 && !views[i].photo.zoomed() ? e.touches[0] : null;
   }, { passive: true, capture: true });
   el.addEventListener("touchend", (e) => {
     if (!from) return;

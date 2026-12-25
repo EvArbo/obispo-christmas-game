@@ -35,7 +35,7 @@
           "$key": {
             "$uid": {
               ".read": "auth != null && auth.uid === $uid",
-              ".write": "auth != null && auth.uid === $uid && newData.exists() && data.child('final').val() !== true && root.child('rooms/' + $room + '/players/' + $uid).exists() && root.child('rooms/' + $room + '/state/phase').val() === 'round' && root.child('rooms/' + $room + '/state/key').val() === $key && (root.child('rooms/' + $room + '/state/endsAt').val() === 0 || now < root.child('rooms/' + $room + '/state/endsAt').val() + 1500)",
+              ".write": "auth != null && auth.uid === $uid && newData.exists() && (data.child('final').val() !== true || newData.child('final').val() === false) && root.child('rooms/' + $room + '/players/' + $uid).exists() && root.child('rooms/' + $room + '/state/phase').val() === 'round' && root.child('rooms/' + $room + '/state/key').val() === $key && (root.child('rooms/' + $room + '/state/endsAt').val() === 0 || now < root.child('rooms/' + $room + '/state/endsAt').val() + 1500)",
               ".validate": "newData.hasChildren(['lat', 'lng', 'final'])",
               "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
               "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },

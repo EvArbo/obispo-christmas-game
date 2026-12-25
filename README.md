@@ -39,11 +39,15 @@ Open the **live** `host.html` on the laptop you'll use on the day, and add your 
 - Closer guesses score more, up to 5,000 points a round. How fast points drop with distance is up to you (see Settings). Highest total wins.
 - The first ten players to press **Guess** get a speed bonus: up to 250 points for the first, 225 for the second, down to 25 for the tenth. It shrinks along with the round score, so a wild guess earns almost nothing for being quick. With the starting settings, being first is worth about 45 miles: anyone closer by more than that still scores higher.
 - In a team game, once everyone on one team has pressed **Guess**, the clock drops to 30 seconds for the others. It never adds time.
-- With **teams** (2 to 4, chosen in the lobby), everyone still guesses and only the team's best score of the round counts. Press **Choose the teams** to move people or shuffle.
+- **Undo** next to a locked-in guess takes it back so the pin can move. Pressing **Guess** again counts as guessing at that moment for the speed bonus. The last player to guess ends the round, so they can't undo.
+- With **teams** (2 to 8, chosen in the lobby), everyone still guesses and only the team's best score of the round counts. Press **Choose the teams** to move people or shuffle.
 - A round ends when everyone has guessed, time runs out, or the host presses **End round now**.
 - **End the game** stops early and shows the winner. A round still being played then doesn't count.
 - If time runs out, a pin that was placed still counts, without a speed bonus.
-- Click a player's name on the host page to remove them.
+- Press **×** next to a player to remove them (on the results screen: **Remove a player**, below the scores). They can join again with the code and keep their score.
+- The room code and QR code stay on the host's screen during the game. Click them for a big version. People can join at any point, starting from 0.
+- Closing the page, reloading or losing the connection is fine: opening the link again carries on. On another phone or browser, enter the same name and press **That's me, let me back in**.
+- On phones, **Hide** folds away the round and clock at the top.
 - The winning page on the host's screen rolls the photos from that game up both sides, like film credits.
 - When you're finished, **Close this room** deletes the game's data from Firebase.
 

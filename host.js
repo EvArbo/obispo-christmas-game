@@ -264,8 +264,12 @@ function enterRoom() {
   shown = "";
   const { code } = session;
   subs = [
-    fb.onValue(at(`${code}/players`), (s) => { players = byJoin(s.val()); refresh(); }),
-    fb.onValue(at(`${code}/results`), (s) => { results = s.val() || {}; if (state?.phase === "reveal" && view !== "reveal") render(); }),
+    fb.onValue(at(`${code}/players`), (s) => { players = byJoin(s.val()); if (!handOver()) refresh(); }),
+    fb.onValue(at(`${code}/results`), (s) => {
+      results = s.val() || {};
+      if (state?.phase !== "reveal") return;
+      view === "reveal" ? fillReveal() : render();
+    }),
     fb.onValue(at(`${code}/state`), (s) => { state = s.val(); if (state) render(); }),
   ];
   setMusic();
@@ -293,6 +297,66 @@ const joinUrl = () => {
   u.searchParams.set("room", session.code);
   return u.href;
 };
+
+// The code stays up during the game, so anyone can join late or come back. Click it for a big one.
+const qrImage = (size) => {
+  const qr = qrcode(0, "M");
+  qr.addData(joinUrl());
+  qr.make();
+  return h("img", { className: "qr", src: qr.createDataURL(size, size * 2), alt: "QR code to join" });
+};
+const joinCard = () => h("button", { type: "button", className: "joincard", title: "Show it bigger", onclick: () => {
+  const dlg = h("dialog", { className: "editor teams bigcode", onclose: () => dlg.remove(), onclick: () => dlg.close() },
+    h("h2", {}, "Join or rejoin the game"), qrImage(12), h("p", { className: "code" }, session.code), h("p", { className: "url" }, joinUrl()),
+    h("button", { className: "quiet" }, "Close"));
+  document.body.append(dlg);
+  dlg.showModal();
+} }, qrImage(4), h("span", {}, h("small", {}, "Join or rejoin"), h("b", {}, session.code), h("small", {}, new URL("./", location.href).href.replace(/^https?:\/\/|\/$/g, ""))));
+
+// Someone came back on another phone or browser: the same name is in the room twice. The later one takes over
+// the earlier one's scores, team and guess.
+function handOver() {
+  if (busy) return false;
+  const all = Object.entries(players), same = (a, b) => a.name.toLowerCase() === b.name.toLowerCase();
+  const next = all.find(([, p], i) => all.slice(0, i).some(([, q]) => same(p, q)));
+  if (!next) return false;
+  const id = next[0], old = all.find(([, q]) => same(next[1], q))[0];
+  busy = true;
+  (async () => {
+    const change = { [`players/${old}`]: null };
+    const done = (await fb.get(at(`${session.code}/results`))).val() || {};
+    for (const [key, r] of Object.entries(done)) {
+      const was = r.scores?.[old];
+      if (!was) continue;
+      change[`results/${key}/scores/${old}`] = null;
+      if ((r.scores[id]?.total || 0) <= (was.total || 0)) change[`results/${key}/scores/${id}`] = was;
+      Object.entries(r.teamScores || {}).forEach(([t, side]) => { if (side.best === old) change[`results/${key}/teamScores/${t}/best`] = id; });
+      if (r.teams?.of?.[old] != null) { change[`results/${key}/teams/of/${old}`] = null; change[`results/${key}/teams/of/${id}`] = r.teams.of[old]; }
+    }
+    if (session.teams?.of[old] != null) { session.teams.of[id] = session.teams.of[old]; delete session.teams.of[old]; }
+    if (state?.teams?.of?.[old] != null) { change[`state/teams/of/${old}`] = null; change[`state/teams/of/${id}`] = state.teams.of[old]; }
+    const by = session.places?.by;
+    if (by?.[old]) { by[id] = by[old]; delete by[old]; }
+    session.moved = { ...session.moved, [old]: id };
+    delete session.moved[id];
+    saveSession();
+    guesses = moved(guesses);
+    await fb.update(at(session.code), change);
+  })().catch(console.error).finally(() => { busy = false; refresh(); });
+  return true;
+}
+// Guesses sent before switching phones count for the new one, until it sends its own.
+function moved(list) {
+  const out = { ...list };
+  for (const id of Object.keys(list)) {
+    let to = id;
+    while (session.moved?.[to]) to = session.moved[to];
+    if (to === id) continue;
+    delete out[id];
+    out[to] ||= list[id];
+  }
+  return out;
+}
 
 /* ---------- Teams and modifiers ---------- */
 const teamsNow = () => (session.teams?.n ? session.teams : null);
@@ -335,11 +399,14 @@ function teamEditor() {
     const sizes = Array.from({ length: n }, (_, i) => ids.filter((id) => draft[id] === i).length);
     note.textContent = sizes.includes(0) ? "Every team needs at least one player." : "";
     done.disabled = sizes.includes(0);
+    const buttons = (id) => Array.from({ length: n }, (_, i) => h("button", { type: "button", "aria-pressed": String(draft[id] === i), style: `--c:${TEAMS[i][1]}`,
+      onclick: () => { draft[id] = i; draw(); } }, TEAMS[i][0]));
+    const menu = (id) => h("select", { "aria-label": `Team for ${players[id].name}`, style: `border-color:${TEAMS[draft[id]]?.[1]}`, onchange: (e) => { draft[id] = +e.target.value; draw(); } },
+      Array.from({ length: n }, (_, i) => h("option", { value: i, selected: draft[id] === i }, TEAMS[i][0])));
     list.replaceChildren(...ids.map((id) => h("div", { className: "row" },
       h("span", { className: "who" }, players[id].name, state.phase !== "lobby" && h("small", {}, `${(totals[id] || 0).toLocaleString("en-US")} points so far`)),
       h("span", { className: "pick", role: "group", "aria-label": `Team for ${players[id].name}` },
-        Array.from({ length: n }, (_, i) => h("button", { type: "button", "aria-pressed": String(draft[id] === i), style: `--c:${TEAMS[i][1]}`,
-          onclick: () => { draft[id] = i; draw(); } }, TEAMS[i][0]))))));
+        n > 4 ? menu(id) : buttons(id)))));
   };
   const dlg = h("dialog", { className: "editor teams", onclose: () => dlg.remove() },
     h("h2", {}, "Choose the teams"),
@@ -506,6 +573,13 @@ async function startRound(round) {
 function notePlaces(key, list) {
   if (session.places?.key !== key) session.places = { key, by: {} };
   const { by } = session.places;
+  // Whoever takes their guess back loses their place, and those behind move up.
+  for (const id of Object.keys(by).filter((x) => list[x] && !list[x].final)) {
+    const gone = by[id];
+    delete by[id];
+    for (const x of Object.keys(by)) if (by[x] > gone) by[x]--;
+    saveSession();
+  }
   const fresh = Object.keys(list).filter((id) => list[id].final && !by[id]);
   if (!fresh.length) return;
   const place = Object.keys(by).length + 1;
@@ -517,7 +591,7 @@ const finishRound = guard(async () => {
   if (state?.phase !== "round") return;
   const { key, round, total, mods = {} } = state;
   const p = photos.find((x) => x.id === session.order[round - 1]);
-  const got = (await fb.get(at(`${session.code}/guesses/${key}`))).val() || {};
+  const got = moved((await fb.get(at(`${session.code}/guesses/${key}`))).val() || {});
   const answer = { lat: p.lat, lng: p.lng, caption: p.caption || "" };
   notePlaces(key, got);
   placeEveryone();
@@ -557,11 +631,25 @@ const editPhotos = guard(async () => {
 });
 
 const kick = (id) => {
-  if (confirm(`Remove ${players[id].name} from the game?`)) fb.remove(at(`${session.code}/players/${id}`)).catch(fail);
+  if (confirm(`Remove ${players[id].name} from the game? They can join again with the code.`)) return fb.remove(at(`${session.code}/players/${id}`)).catch(fail);
 };
+const playerRow = (id, props = {}) => h("li", props, bauble(players[id].name, colorOf(players, id)), h("span", {}, players[id].name),
+  h("button", { type: "button", className: "kick", title: `Remove ${players[id].name}`, "aria-label": `Remove ${players[id].name}`, onclick: () => kick(id) }, "×"));
+// For the results screen, where the list is a scoreboard
+function removePlayers() {
+  const list = h("div", { className: "swap" });
+  const draw = () => list.replaceChildren(...Object.keys(players).map((id) => h("div", { className: "row" },
+    h("span", { className: "who" }, players[id].name),
+    h("button", { type: "button", className: "quiet", onclick: async () => { await kick(id); draw(); } }, "Remove"))));
+  const dlg = h("dialog", { className: "editor teams", onclose: () => dlg.remove() }, h("h2", {}, "Remove players"), list,
+    h("div", { className: "row" }, h("span", { className: "gap" }), h("button", { type: "button", onclick: () => dlg.close() }, "Done")));
+  draw();
+  document.body.append(dlg);
+  dlg.showModal();
+}
 
 setInterval(() => {
-  if (state?.phase !== "round" || view !== "round") return;
+  if (state?.phase !== "round" || view !== "round" || handOver()) return;
   const t = now();
   showClock(state);
   const left = state.endsAt ? Math.ceil((state.endsAt - t) / 1000) : 0;
@@ -596,6 +684,7 @@ function refresh() {
   if (["lobby", "round"].includes(state.phase) && placeEveryone()) sendTeams();
   if (view === "lobby") fillLobby();
   if (view === "round") { fillRound(); checkAllIn(); }
+  if (view === "reveal") fillReveal();
 }
 
 // Forget which rounds were played, so all of them can come up again
@@ -609,9 +698,6 @@ const resetPlayed = guard(async () => {
 
 function lobby() {
   view = "lobby";
-  const qr = qrcode(0, "M");
-  qr.addData(joinUrl());
-  qr.make();
   const max = located().length;
   opts.rounds = Math.min(opts.rounds, max);
   const pick = (label, key, choices) => h("label", {}, label,
@@ -621,14 +707,14 @@ function lobby() {
   show(h("main", { className: "sheet wide lobby" },
     h("section", { className: "invite" },
       h("h1", {}, "Join the game"),
-      h("img", { className: "qr", src: qr.createDataURL(8, 16), alt: "QR code to join" }),
+      qrImage(8),
       h("p", { className: "code", "aria-label": "Room code" }, session.code),
       h("p", { className: "small url" }, joinUrl())),
     h("section", {},
       h("h2", { id: "count" }), h("div", { id: "people" }),
       h("div", { className: "row" },
         h("label", {}, "Teams", h("select", { onchange: (e) => setTeamCount(+e.target.value) },
-          [[0, "No teams"], [2, "2 teams"], [3, "3 teams"], [4, "4 teams"]].map(([v, t]) => h("option", { value: v, selected: (session.teams?.n || 0) === v }, t)))),
+          [[0, "No teams"], ...TEAMS.slice(1).map((_, i) => [i + 2, `${i + 2} teams`])].map(([v, t]) => h("option", { value: v, selected: (session.teams?.n || 0) === v }, t)))),
         pick("Rounds", "rounds", Array.from({ length: max }, (_, i) => [i + 1, String(i + 1)])),
         h("label", {}, "Time per round", timePicker((e) => { rules.limit = +e.target.value; saveRules(); }))),
       h("button", { id: "choose", className: "quiet", onclick: teamEditor }, "Choose the teams"),
@@ -651,8 +737,7 @@ function fillLobby() {
   $("#start").disabled = !ids.length || empty;
   $("#start").textContent = ids.length && empty ? "Every team needs a player" : "Start the game";
   $("#choose").classList.toggle("hidden", !t || !ids.length);
-  $("#people").replaceChildren(lobbyList(players, (id) => h("li", {},
-    h("button", { title: `Remove ${players[id].name}`, onclick: () => kick(id) }, bauble(players[id].name, colorOf(players, id)), players[id].name))));
+  $("#people").replaceChildren(lobbyList(players, (id) => playerRow(id)));
 }
 
 function roundView() {
@@ -662,7 +747,7 @@ function roundView() {
   const photo = h("div", { className: "photo" });
   show(h("main", { className: "stage" }, photo,
     h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" }), h("p", { id: "rush", role: "status" }), modChips(state.mods)),
-    h("aside", { className: "side" }, h("h2", { id: "count" }), h("ul", { id: "people", className: "people" }),
+    h("aside", { className: "side" }, joinCard(), h("h2", { id: "count" }), h("ul", { id: "people", className: "people" }),
       h("div", { className: "foot" },
         h("button", { className: "quiet", onclick: finishRound }, "End round now"),
         h("div", { className: "row" },
@@ -673,7 +758,7 @@ function roundView() {
   unwatchGuesses?.();
   unwatchGuesses = fb.onValue(at(`${session.code}/guesses/${state.key}`), (s) => {
     const before = Object.values(guesses).filter((g) => g.final).length;
-    guesses = s.val() || {};
+    guesses = moved(s.val() || {});
     if (Object.values(guesses).filter((g) => g.final).length > before) effect("guess");
     notePlaces(state.key, guesses);
     fillRound();
@@ -683,8 +768,7 @@ function roundView() {
 function fillRound() {
   const ids = Object.keys(players);
   $("#count").textContent = `${ids.filter((id) => guesses[id]?.final).length} of ${ids.length} guessed`;
-  $("#people").replaceChildren(...ids.map((id) => h("li", { className: guesses[id]?.final ? "in" : "" },
-    h("button", { title: `Remove ${players[id].name}`, onclick: () => kick(id) }, bauble(players[id].name, colorOf(players, id)), players[id].name))));
+  $("#people").replaceChildren(...ids.map((id) => playerRow(id, { className: guesses[id]?.final ? "in" : "" })));
 }
 
 function reveal() {
@@ -701,11 +785,11 @@ function reveal() {
   } }, "Enlarge photo");
   const views = h("div", { className: "views" }, p && h("div", { className: "frame" }, photo, size), mapEl);
   show(h("main", { className: "stage reveal" }, views,
-    h("aside", { className: "side" },
+    h("aside", { className: "side" }, joinCard(),
       h("h2", {}, r.answer.caption || `Round ${state.round} of ${state.total}`),
       modChips(r.mods),
-      r.teams ? teamBoard(teamStandings(teamNames(r.teams), results), players, { result: r })
-        : board(standings(players, results), players, { result: r }),
+      h("div", { id: "standings" }),
+      h("button", { className: "link small", onclick: removePlayers }, "Remove a player"),
       h("div", { className: "foot" },
         !last && h("p", { className: "mods-title" }, "For the next round"),
         !last && modSwitches(),
@@ -715,6 +799,7 @@ function reveal() {
           h("button", { className: "link", onclick: settings }, "Settings"),
           h("span", { className: "gap" }),
           h("button", { className: "link", onclick: stopEarly }, "End the game"))))));
+  fillReveal();
   if (p) {
     // Wide photos sit above the map, tall ones beside it.
     const img = new Image();
@@ -725,6 +810,15 @@ function reveal() {
     };
     img.src = p.data;
   } else drawReveal(worldMap(mapEl), r, players);
+}
+
+// The scores, again when someone joins, leaves or comes back
+function fillReveal() {
+  const r = results[state?.key];
+  if (!r || !$("#standings")) return;
+  setTeams(r.teams);
+  $("#standings").replaceChildren(r.teams ? teamBoard(teamStandings(teamNames(r.teams), results), players, { result: r })
+    : board(standings(players, results), players, { result: r }));
 }
 
 function final() {

@@ -7,6 +7,7 @@ const app = $("#app");
 const show = (...kids) => app.replaceChildren(...kids);
 let uid, code = "", me = null, state = null, players = {}, results = {}, photo = null, subs = [], view = "";
 let pin = null, locked = false, lockRound = null;
+let returning = false; // waiting for the host's page to hand over an earlier score
 let shown = ""; // the phase and round on screen
 
 const clean = (s) => s.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
@@ -15,36 +16,46 @@ const clean = (s) => s.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
 function joinScreen(note = "") {
   view = "join";
   const wanted = clean(new URLSearchParams(location.search).get("room") || "");
-  const room = h("input", { type: "text", value: wanted, maxLength: 4, autocomplete: "off", autocapitalize: "characters", required: true, className: "code" });
+  const room = h("input", { type: "text", value: wanted || code || localStorage.getItem("room") || "", maxLength: 4, autocomplete: "off", autocapitalize: "characters", required: true, className: "code" });
   const name = h("input", { type: "text", value: localStorage.getItem("name") || "", maxLength: 20, autocomplete: "given-name", required: true });
   const msg = h("p", { role: "alert", className: "note" }, note);
   const go = h("button", { className: "big" }, "Join");
+  const mine = h("button", { type: "button", className: "quiet hidden", onclick: () => tryJoin(true) }, "That's me, let me back in");
+  const tryJoin = async (back) => {
+    go.disabled = mine.disabled = true;
+    msg.textContent = "";
+    mine.classList.add("hidden");
+    try { await join(clean(room.value), name.value.trim().replace(/\s+/g, " "), back); }
+    catch (err) {
+      msg.textContent = err.friendly || "Couldn't join. Check your connection and try again.";
+      mine.classList.toggle("hidden", !err.taken);
+      if (!err.friendly) console.error(err);
+    }
+    go.disabled = mine.disabled = false;
+  };
+  name.addEventListener("input", () => mine.classList.add("hidden"));
   show(h("main", { className: "sheet join" },
     h("h1", {}, "Where in the world was this photo taken?"),
     h("p", {}, "Look at a family photo, drop your pin on the map, and get up to 5,000 points for being close. The first ten to guess get a bonus."),
-    h("form", { onsubmit: async (e) => {
-      e.preventDefault();
-      go.disabled = true;
-      msg.textContent = "";
-      try { await join(clean(room.value), name.value.trim().replace(/\s+/g, " ")); }
-      catch (err) { msg.textContent = err.friendly || "Couldn't join. Check your connection and try again."; if (!err.friendly) console.error(err); }
-      go.disabled = false;
-    } },
-      h("label", {}, "Room code", room), h("label", {}, "Your name", name), msg, go),
+    h("form", { onsubmit: (e) => { e.preventDefault(); tryJoin(); } },
+      h("label", {}, "Room code", room), h("label", {}, "Your name", name), msg, mine, go),
     h("p", { className: "small" }, "Running the game? ", h("a", { href: "host.html" + (location.search.includes("emu") ? "?emu=1" : "") }, "Open the host page"))));
   (wanted ? name : room).focus();
 }
 
-const oops = (friendly) => Object.assign(new Error(friendly), { friendly });
+const oops = (friendly, taken) => Object.assign(new Error(friendly), { friendly, taken });
 
-async function join(room, name) {
+// back: someone returning on another phone or browser. They join under the same name just behind their old self,
+// and the host's page then hands over the score and team and removes the old one.
+async function join(room, name, back) {
   if (room.length !== 4) throw oops("The room code is 4 letters.");
   if (!name) throw oops("Enter your name.");
   if (!(await fb.get(at(`${room}/host`))).exists()) throw oops("No game with that code. Check the host's screen.");
   const there = (await fb.get(at(`${room}/players`))).val() || {};
-  if (Object.entries(there).some(([id, p]) => id !== uid && p.name.toLowerCase() === name.toLowerCase()))
-    throw oops("Someone already has that name. Pick another.");
-  await fb.set(at(`${room}/players/${uid}`), { name, joinedAt: there[uid]?.joinedAt || fb.serverTimestamp() });
+  const old = Object.entries(there).find(([id, p]) => id !== uid && p.name.toLowerCase() === name.toLowerCase())?.[1];
+  if (old && !back) throw oops(`${old.name} is already in this game. If that's you, carry on with your score. If not, pick another name.`, true);
+  await fb.set(at(`${room}/players/${uid}`), { name, joinedAt: old ? old.joinedAt + 1 : there[uid]?.joinedAt || fb.serverTimestamp() });
+  returning = Boolean(old);
   localStorage.setItem("name", name);
   enter(room);
 }
@@ -57,27 +68,32 @@ function enter(room) {
   keepAwake();
   subs = [
     fb.onValue(at(`${code}/players`), (s) => {
+      const name = me?.name;
       players = byJoin(s.val());
       me = players[uid];
-      if (!me) return leave();
+      if (!me) return leave(name && Object.values(players).some((p) => p.name.toLowerCase() === name.toLowerCase()));
       if (view === "lobby") fillLobby();
       else if (!view && state) render();
     }),
     fb.onValue(at(`${code}/results`), (s) => {
       results = s.val() || {};
       if (state?.phase === "reveal" && view !== "reveal") render();
+      else if (returning && me && Object.values(results).some((r) => r.scores?.[uid])) {
+        returning = false;
+        if (view === "reveal" || view === "final") { shown = ""; render(); }
+      }
     }),
     fb.onValue(at(`${code}/photo`), (s) => { photo = s.val(); showPhoto(); }),
     fb.onValue(at(`${code}/state`), (s) => { state = s.val(); if (state && me) render(); }),
   ];
 }
 
-function leave() {
+function leave(elsewhere) {
   subs.forEach((f) => f());
   subs = [];
   state = me = null;
   localStorage.removeItem("room");
-  joinScreen("You're no longer in that game. Enter a code to join again.");
+  joinScreen(elsewhere ? "You're now playing on another phone or browser. Join here to switch back." : "You're no longer in that game. Join again to carry on with your score.");
 }
 
 /* ---------- Screens ---------- */
@@ -109,17 +125,25 @@ async function round() {
   pin = null;
   locked = false;
   const { key } = state;
-  let marker = null;
+  let marker = null, over = false;
   const hot = streakMult(streakOf(results, uid, myTeam()));
   const mapEl = h("div", { className: "map" });
   const btn = h("button", { className: "big", disabled: true, onclick: () => lock() }, "Place your pin on the map");
-  const dock = h("div", { className: "dock" }, mapEl, btn);
-  const stage = h("main", { className: "stage play" },
-    h("div", { className: "photo", id: "photo" }, h("p", {}, "Loading photo…")),
-    h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" }), h("p", { id: "rush", role: "status" }),
-      modChips(state.mods, hot > 1 && `${myTeam() != null ? "Team" : "Your"} streak ×${hot}`)),
-    dock);
-  show(stage);
+  const undo = h("button", { className: "big quiet hidden", onclick: () => unlock() }, "Undo");
+  const dock = h("div", { className: "dock" }, mapEl, h("div", { className: "guess" }, btn, undo));
+  // The round and clock can be folded away to see all of the photo. Remembered for the next rounds.
+  const fold = h("button", { type: "button", className: "fold", onclick: () => { localStorage.setItem("hud", hud.classList.contains("folded") ? "" : "hidden"); drawHud(); } });
+  const drawHud = () => {
+    const hide = localStorage.getItem("hud") === "hidden";
+    hud.classList.toggle("folded", hide);
+    fold.textContent = hide ? "Show timer" : "Hide";
+    fold.setAttribute("aria-expanded", String(!hide));
+  };
+  const hud = h("div", { className: "hud" }, h("span", {}, `Round ${state.round} of ${state.total}`), h("b", { id: "clock" }), fold, h("p", { id: "rush", role: "status" }),
+      modChips(state.mods, hot > 1 && `${myTeam() != null ? "Team" : "Your"} streak ×${hot}`));
+  drawHud();
+  show(h("main", { className: "stage play" },
+    h("div", { className: "photo", id: "photo" }, h("p", {}, "Loading photo…")), hud, dock));
   showPhoto();
 
   const map = worldMap(mapEl);
@@ -132,7 +156,8 @@ async function round() {
     marker ? marker.setLatLng(shown) : (marker = L.marker(shown, { interactive: false, icon: pinIcon(me.name, colorOf(players, uid)) }).addTo(map));
     if (!locked) { btn.disabled = false; btn.textContent = "Guess"; }
   };
-  const lockUi = () => { locked = true; btn.disabled = true; btn.textContent = "Guess locked in. Waiting for the others"; };
+  const lockUi = () => { locked = true; btn.disabled = true; btn.textContent = "Guess locked in"; undo.disabled = false; undo.textContent = "Undo"; undo.classList.remove("hidden"); };
+  const openUi = (text) => { locked = false; btn.disabled = false; btn.textContent = text; undo.classList.add("hidden"); };
   // The pin is saved each time it moves, so it still counts if time runs out before "Guess" is pressed.
   map.on("click", (e) => {
     if (locked || state?.key !== key) return;
@@ -149,10 +174,22 @@ async function round() {
     try { await mine(true); }
     catch (e) {
       console.error(e);
-      if (state?.key === key && state.phase === "round") { locked = false; btn.disabled = false; btn.textContent = "Didn't send. Try again"; }
+      if (state?.key === key && state.phase === "round") openUi("Didn't send. Try again");
     }
   };
-  lockRound = () => { if (!locked) { locked = true; btn.disabled = true; btn.textContent = pin ? "Time's up. Your pin counts" : "Time's up"; } };
+  // Take the guess back to move the pin. Pressing "Guess" again counts as guessing at that moment.
+  const unlock = async () => {
+    undo.disabled = true;
+    try {
+      await mine(false);
+      if (state?.key === key && state.phase === "round" && !over) openUi("Guess");
+    } catch (e) { console.error(e); undo.textContent = "Can't undo"; }
+  };
+  lockRound = () => {
+    over = true;
+    undo.classList.add("hidden");
+    if (!locked) { locked = true; btn.disabled = true; btn.textContent = pin ? "Time's up. Your pin counts" : "Time's up"; }
+  };
 
   // On laptops the map grows while it's in use, as in GeoGuessr.
   let shrink;
@@ -195,7 +232,7 @@ function reveal() {
       r.answer.caption && h("h2", {}, r.answer.caption),
       r.teams ? teamBoard(teamStandings(teamNames(r.teams), results), players, { me: uid, result: r })
         : board(standings(players, results), players, { me: uid, result: r }),
-      h("p", { className: "small" }, "The host will continue."))));
+      h("p", { className: "small" }, `The host will continue. Room code: ${code}`))));
   drawReveal(worldMap(mapEl), r, players, uid);
 }
 
